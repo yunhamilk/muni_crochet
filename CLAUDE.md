@@ -22,3 +22,9 @@ A web app that helps crocheters design their own amigurumi-style pieces.
 ## Conventions
 - Keep pattern math in `src/lib/` with tests that check against known real patterns (e.g. a standard 6-sc magic-ring sphere).
 - The owner is new to coding: explain changes plainly and commit after each working feature.
+
+## Status (2026-11-26): exploring 3 approaches for stages 1–3, each on its own branch
+1. `explore/vlm`: AI sketch → 3D mesh (TripoSG-scribble via the free Hugging Face Space)
+2. `explore/cadquery`: sketch → CadQuery code (parametric CAD), run locally → mesh
+3. `explore/primitives`: user builds the model from spheres/cylinders/cones in the app; exact per-piece stitch math
+Findings for each go in `docs/explore-<name>.md`. Budget is $0, and the dev Mac is an M3 with 8 GB RAM (no local GPU models).
