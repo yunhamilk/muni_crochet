@@ -4,7 +4,7 @@ A web app that helps crocheters design their own amigurumi-style pieces.
 
 ## The 5 stages
 1. **Scan**: upload or photograph a line drawing of the idea (file upload first, camera later)
-2. **3D model**: convert the drawing into a 3D mesh (approach being researched: single-image-to-3D, likely sketch → shaded image → 3D via a hosted API)
+2. **3D model**: convert the drawing into a 3D mesh (see docs/sketch-to-3d-research.md)
 3. **Model review**: user rotates and adjusts the model to match their vision
 4. **Pattern**: slice the mesh into horizontal rounds; stitch count per round comes from circumference ÷ stitch width; output increases/decreases in standard notation (sc, inc, dec, "Rnd 3: (sc, inc) x6 (18)")
 5. **Follow Along**: highlight the current round on the 3D model and show how each stitch is made
