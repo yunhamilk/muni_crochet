@@ -27,3 +27,9 @@ No model guarantees watertight output → plan a cleanup pass (remesh, fill hole
 - **Longer term:** self-host TripoSG(-scribble) or TRELLIS.2 (both MIT) on rented GPU (Modal/RunPod) + own remesh step.
 
 Sources: huggingface.co/VAST-AI/TripoSG-scribble · github.com/VAST-AI-Research/TripoSG · github.com/VAST-AI-Research/TripoSR · docs.stability.ai/pricing · github.com/Tencent-Hunyuan/Hunyuan3D-2.1 · fal.ai/models/fal-ai/hunyuan3d-v3 · github.com/microsoft/TRELLIS.2 · docs.meshy.ai/en/api/pricing · developers.tripo3d.ai · arxiv.org/pdf/2401.14257
+
+## Decision (2026-11-26)
+- Chosen model: **TripoSG-scribble**. Budget: $0.
+- Can't run locally: TripoSG requires a CUDA (NVIDIA) GPU with 8 GB+ VRAM, and its `diso` dependency is CUDA-only. The dev Mac is an M3 with 8 GB of shared RAM.
+- Plan: call the free HF Space (`VAST-AI/TripoSG-scribble`) from the browser with `@gradio/client`. Free, but queued and subject to daily GPU quotas, so OK for development and not for a public launch.
+- Free fallbacks for experiments: Google Colab or Kaggle notebooks with free GPUs.
