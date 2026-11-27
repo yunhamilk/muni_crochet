@@ -35,3 +35,30 @@ main { flex: 1; min-height: 0; }
 .previews figcaption { font-size: 0.85rem; color: #8a7d76; text-align: center; }
 .rounds { list-style: none; padding: 0; margin: 0; font-family: ui-monospace, monospace; line-height: 1.7; }
 .muted { color: #8a7d76; }
+
+/* 3D model and review stages: controls on the left, viewer on the right */
+.stage.model, .stage.review { flex-wrap: nowrap; padding: 0; gap: 0; }
+.stage .controls { flex: 0 0 340px; padding: 16px; overflow: auto; border-right: 1px solid var(--muted); }
+.stage .controls h2:not(:first-child) { margin-top: 20px; }
+.stage .view { flex: 1 1 auto; min-width: 0; height: 100%; }
+.col { display: flex; flex-direction: column; gap: 4px; margin: 12px 0; }
+.col input[type="text"] { padding: 6px 8px; font: inherit; border: 1px solid var(--muted); border-radius: 6px; }
+.row input[type="number"] { width: 5.5em; padding: 4px; font: inherit; }
+.hint { font-size: 0.8rem; color: #8a7d76; }
+.small { font-size: 0.8rem; }
+.sketch-thumb { width: 140px; border: 1px solid var(--muted); border-radius: 8px; background: white; }
+button { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--muted); background: white; color: var(--fg); cursor: pointer; }
+button.primary { background: var(--accent); color: white; border-color: var(--accent); }
+button:disabled { opacity: 0.5; cursor: default; }
+.progress { color: var(--accent); }
+.model-info { margin-top: 16px; padding: 8px 12px; background: white; border: 1px solid var(--muted); border-radius: 8px; font-size: 0.9rem; }
+.pattern-wrap { height: 100%; overflow: auto; }
+.pattern-wrap .stage { height: auto; }
+.warnings { margin: 16px 16px 0; padding: 8px 12px; background: #fff4e5; border: 1px solid #f0c890; border-radius: 8px; }
+.warnings p { margin: 4px 0; }
+.pattern-summary { margin: 12px 16px 0; }
+@media (max-width: 720px) {
+  .stage.model, .stage.review { flex-direction: column; overflow: auto; }
+  .stage .controls { flex: none; border-right: none; }
+  .stage .view { height: 60vh; flex: none; }
+}

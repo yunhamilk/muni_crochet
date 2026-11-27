@@ -116,7 +116,11 @@ export function patternFromMesh(mesh: MeshData, gauge: Gauge = DEFAULT_GAUGE, ti
   const main = raws[0]
   // The main body always starts from a magic ring, even where legs join it from
   // below: give it a flat base of increase rounds out to its first outline.
-  main.circs = resampleAlongSurface(main.tys, main.lens, true, h, gauge.rowHeight)
+  // Right at a join the outline wraps around the tops of the legs too (a
+  // figure-8 that's longer than the body), so skip slices while they shrink.
+  let skip = 0
+  while (skip < main.lens.length - 2 && main.lens[skip + 1] < main.lens[skip]) skip++
+  main.circs = resampleAlongSurface(main.tys.slice(skip), main.lens.slice(skip), true, h, gauge.rowHeight)
   const mainMid = main.mid
   const band = (hi - lo) * 0.15
   const named = raws.map((r, i) => {
