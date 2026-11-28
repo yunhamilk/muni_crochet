@@ -201,3 +201,57 @@ export function meshQuality(mesh: MeshData) {
   }
   return { triangles: idx.length / 3, vertices: n, openEdges: open, nonManifoldEdges: overused, watertight: open === 0 }
 }
+
+/**
+ * Remove small floating bits: separate pieces of the mesh that aren't
+ * connected to the main shape. AI models often leave these "sprinkles" where
+ * the drawing had thin or pixelly lines (whiskers, hair, shading).
+ *
+ * A piece is kept if it has at least `minFraction` of the biggest piece's
+ * triangles (default 2%), so real detached parts like a separate ear survive.
+ * Returns the cleaned mesh and how many pieces were removed.
+ */
+export function removeFloaters(mesh: MeshData, minFraction = 0.02): { mesh: MeshData; removed: number } {
+  const idx = mesh.index ?? Array.from({ length: mesh.positions.length / 3 }, (_, i) => i)
+  const n = mesh.positions.length / 3
+  // Group connected triangles (same "union-find" idea as splitComponents).
+  const parent = new Int32Array(n).map((_, i) => i)
+  const find = (x: number) => {
+    while (parent[x] !== x) {
+      parent[x] = parent[parent[x]]
+      x = parent[x]
+    }
+    return x
+  }
+  for (let t = 0; t < idx.length; t += 3) {
+    parent[find(idx[t])] = find(idx[t + 1])
+    parent[find(idx[t + 1])] = find(idx[t + 2])
+  }
+  const triCount = new Map<number, number>()
+  for (let t = 0; t < idx.length; t += 3) {
+    const r = find(idx[t])
+    triCount.set(r, (triCount.get(r) ?? 0) + 1)
+  }
+  const biggest = Math.max(0, ...triCount.values())
+  const keep = new Set([...triCount].filter(([, c]) => c >= biggest * minFraction).map(([r]) => r))
+  const removed = triCount.size - keep.size
+  if (removed === 0) return { mesh, removed }
+
+  // Copy over only the kept triangles, and only the points they use, so the
+  // floaters can't affect the model's height or centering later.
+  const remap = new Int32Array(n).fill(-1)
+  const positions: number[] = []
+  const index: number[] = []
+  for (let t = 0; t < idx.length; t += 3) {
+    if (!keep.has(find(idx[t]))) continue
+    for (let k = 0; k < 3; k++) {
+      const i = idx[t + k]
+      if (remap[i] < 0) {
+        remap[i] = positions.length / 3
+        positions.push(mesh.positions[i * 3], mesh.positions[i * 3 + 1], mesh.positions[i * 3 + 2])
+      }
+      index.push(remap[i])
+    }
+  }
+  return { mesh: { positions: new Float32Array(positions), index: new Uint32Array(index) }, removed }
+}

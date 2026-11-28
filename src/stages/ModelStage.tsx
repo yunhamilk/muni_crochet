@@ -1,13 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { ModelViewer } from './ModelViewer'
-import { meshDataFromObject, meshQuality } from '../lib/meshPrep'
+import { meshDataFromObject, meshQuality, removeFloaters } from '../lib/meshPrep'
 import type { MeshData } from '../lib/slice'
 import { generate3D, sketchToBlob } from '../lib/tripoSpace'
 
 /** The current 3D model and where it came from. */
 export interface Model {
+  /** The mesh used from here on (floating bits removed, unless the user chose to keep them). */
   mesh: MeshData
+  /** The mesh exactly as it came from the AI or file, and the cleaned-up version. */
+  rawMesh: MeshData
+  cleanMesh: MeshData
+  /** How many small floating bits the cleanup found. */
+  floatersRemoved: number
   source: string
   quality: ReturnType<typeof meshQuality>
   /** The original file, so the user can save it. */
@@ -20,12 +26,19 @@ interface Props {
   onModel: (m: Model) => void
 }
 
-/** Read a .glb file into one merged mesh. */
+/** Read a .glb file into one merged mesh, with small floating bits removed. */
 async function modelFromGlb(glb: ArrayBuffer, source: string): Promise<Model> {
   const gltf = await new GLTFLoader().parseAsync(glb, '')
-  const mesh = meshDataFromObject(gltf.scene)
-  if (mesh.positions.length === 0) throw new Error('That file has no 3D shapes in it.')
-  return { mesh, source, quality: meshQuality(mesh), glb }
+  const rawMesh = meshDataFromObject(gltf.scene)
+  if (rawMesh.positions.length === 0) throw new Error('That file has no 3D shapes in it.')
+  const { mesh: cleanMesh, removed } = removeFloaters(rawMesh)
+  return { mesh: cleanMesh, rawMesh, cleanMesh, floatersRemoved: removed, source, quality: meshQuality(cleanMesh), glb }
+}
+
+/** Switch between the cleaned-up mesh and the original one. */
+function withFloaters(model: Model, keep: boolean): Model {
+  const mesh = keep ? model.rawMesh : model.cleanMesh
+  return { ...model, mesh, quality: meshQuality(mesh) }
 }
 
 export function ModelStage({ sketch, model, onModel }: Props) {
@@ -171,6 +184,16 @@ export function ModelStage({ sketch, model, onModel }: Props) {
               {model.quality.triangles.toLocaleString()} triangles ·{' '}
               {model.quality.watertight ? 'closed surface ✓' : `${model.quality.openEdges} open edges (holes)`}
             </p>
+            {model.floatersRemoved > 0 && (
+              <label className="row">
+                <input
+                  type="checkbox"
+                  checked={model.mesh === model.cleanMesh}
+                  onChange={(e) => onModel(withFloaters(model, !e.target.checked))}
+                />
+                Remove {model.floatersRemoved} small floating {model.floatersRemoved === 1 ? 'bit' : 'bits'} (not attached to the model)
+              </label>
+            )}
             <button onClick={download}>Save .glb</button>
           </div>
         )}

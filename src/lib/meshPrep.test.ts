@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { BoxGeometry, Group, Mesh, SphereGeometry } from 'three'
-import { bounds, meshDataFromObject, meshQuality, placeMesh, splitComponents, weld } from './meshPrep'
+import { bounds, meshDataFromObject, meshQuality, placeMesh, removeFloaters, splitComponents, weld } from './meshPrep'
 import { blobMesh, BEAR_BALLS } from './testShapes'
 
 describe('meshDataFromObject', () => {
@@ -68,5 +68,48 @@ describe('the test bear', () => {
     const q = meshQuality(blobMesh(BEAR_BALLS))
     expect(q.watertight).toBe(true)
     expect(splitComponents(blobMesh(BEAR_BALLS))).toHaveLength(1)
+  })
+})
+
+describe('removeFloaters', () => {
+  // A big ball (the toy) with lots of tiny balls floating near it, like the
+  // "sprinkles" an AI model leaves where a drawing had pixelly whiskers.
+  function withSprinkles(sprinkles: number, sprinkleSize = 0.03, sprinkleDetail = 4) {
+    const g = new Group()
+    g.add(new Mesh(new SphereGeometry(1, 64, 32)))
+    for (let i = 0; i < sprinkles; i++) {
+      const s = new Mesh(new SphereGeometry(sprinkleSize, sprinkleDetail, sprinkleDetail))
+      s.position.set(Math.cos(i) * 1.3, 0.1 * i, 1.5)
+      g.add(s)
+    }
+    return meshDataFromObject(g)
+  }
+
+  it('removes small floating bits and keeps the main shape', () => {
+    const { mesh, removed } = removeFloaters(withSprinkles(20))
+    expect(removed).toBe(20)
+    expect(splitComponents(mesh)).toHaveLength(1)
+    // The floaters no longer stretch the model's size.
+    const [min, max] = bounds(mesh)
+    expect(max[2]).toBeCloseTo(1, 1)
+    expect(min[1]).toBeCloseTo(-1, 1)
+  })
+
+  it('keeps big separate parts, like a detached ear', () => {
+    const g = new Group()
+    g.add(new Mesh(new SphereGeometry(1, 64, 32)))
+    const ear = new Mesh(new SphereGeometry(0.4, 32, 16))
+    ear.position.set(0, 1.6, 0)
+    g.add(ear)
+    const { removed, mesh } = removeFloaters(meshDataFromObject(g))
+    expect(removed).toBe(0)
+    expect(splitComponents(mesh)).toHaveLength(2)
+  })
+
+  it('leaves a clean model untouched', () => {
+    const m = withSprinkles(0)
+    const r = removeFloaters(m)
+    expect(r.removed).toBe(0)
+    expect(r.mesh).toBe(m)
   })
 })

@@ -40,7 +40,11 @@ export default function App() {
       <main>
         {stage === 'Scan' && <ScanStage sketch={sketch} onSketch={setSketch} />}
         {stage === '3D Model' && (
-          <ModelStage sketch={sketch} model={model} onModel={(m) => { setModel(m); setPlacement((p) => ({ ...p, up: '+Y', tiltX: 0, tiltZ: 0 })) }} />
+          <ModelStage sketch={sketch} model={model} onModel={(m) => {
+            // A new model starts upright; toggling the cleanup on the same model keeps your settings.
+            if (m.glb !== model?.glb) setPlacement((p) => ({ ...p, up: '+Y', tiltX: 0, tiltZ: 0 }))
+            setModel(m)
+          }} />
         )}
         {stage === 'Review' && (
           <ReviewStage mesh={placed} placement={placement} onPlacement={setPlacement}
