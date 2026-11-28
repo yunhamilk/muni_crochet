@@ -103,3 +103,9 @@ Weak spots:
   each piece gets exact, editable stitch math.
 - PatternStage always prints "Stuff firmly, then fasten off." This is wrong for pieces whose note says to
   leave the last round open.
+
+## Cleanup for whiskers and other thin lines (2026-11-27)
+Thin, pixelly lines in a drawing (whiskers especially) make TripoSG leave spikes and dozens of tiny floating bits. A real bunny sketch gave 44 floaters. Two fixes:
+- **Before generating** (Scan step, "Remove loose lines" slider, off by default): erases strokes with a free end (whiskers, fur flicks, stray marks) up to the chosen length. Closed outlines are never erased, however thin. Filled blobs like eyes are kept. Lines to be erased show in red. Code: `src/lib/looseLines.ts`; about 50 ms on a 1024 px drawing.
+  - Small open strokes inside the face, like a "w" mouth, also count as loose lines and get erased at higher settings. That's usually fine for the 3D shape, since faces get embroidered anyway.
+- **After generating** (automatic): loose pieces smaller than 2% of the main shape are removed before the model is shown (`removeFloaters` in `src/lib/meshPrep.ts`). A checkbox on the 3D Model page brings them back.

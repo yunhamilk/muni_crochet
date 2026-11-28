@@ -62,3 +62,5 @@ button:disabled { opacity: 0.5; cursor: default; }
   .stage .controls { flex: none; border-right: none; }
   .stage .view { height: 60vh; flex: none; }
 }
+.small { font-size: 0.85rem; }
+.erased { color: #e63c3c; font-weight: 600; }
