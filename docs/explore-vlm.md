@@ -117,3 +117,17 @@ Goal: split the one-piece AI model into crochet pieces (head, body, ears, arms) 
 - Other free Spaces checked: HoloPart (running, but it needs a mesh that's **already** split), OmniPart, PartCrafter and PartPacker (paused or crashing). Hunyuan3D-PartSegmentation copies fail to build. None of these run on an 8 GB Mac (they need an NVIDIA GPU).
 - **Concern even if it worked:** these models learned "parts" from game and CAD assets (car doors, sword hilts). On a smooth plush blob it's unclear whether it would cut where a crocheter would: a snout, the cheeks, the muzzle?
 - **Simplify before uploading:** `meshoptimizer` (already installed) takes the bunny from 343k to 20k triangles with no visible change (error 0.06%), so the file drops from 6 MB to under 1 MB.
+
+## Shaping pieces one at a time, and the flat chart (2026-12-02)
+Tested on four models: the ball bear and blob bear (test shapes), and the AI standing bear and bunny.
+- **Reshaping a piece** (`src/lib/pose.ts`, Review step): select a piece (or the body) to change its size, length (more rounds) or width (more stitches per round), or to turn or move it. Pieces sewn onto it go along with it. Only the size changes the pattern; turning and moving change where it's sewn on. The pattern updates live: e.g. standing-bear head at 130% size and 120% width goes from 14 rounds / 30 stitches to 20 rounds / 42 stitches.
+- **Flat chart** (`src/lib/chart.ts`, Pattern step, "Show the flat chart"): each piece is cut open along one seam at the back, where rounds start, and unrolled. One row per round, as wide as that round's ring. Symbols: × sc, V inc, Λ dec.
+- **Where incs and decs go:** for each stitch we measure how much of the next ring sits above it. Incs go where there's extra room, decs where there's too little. A round is only "shaped" if that moves at least one inc or dec from the classic even spread. Otherwise it's written the classic way, so a plain ball is word for word the standard pattern (tested).
+- **What we learned:**
+  - A snout on a head barely changes the rounds: about 1 extra stitch per round at the front. A big snout pinches off into its own ring, which is a separate piece, as most amigurumi designers make it. Shaping inside a piece matters for broad lopsidedness, like a belly bulging at the front.
+  - Rounds that grow on one side and shrink on the other ("inc here, dec there") were tried and removed. On the AI bodies they fired in most rounds and were really fitting surface lumps. Worth revisiting once the body split is cleaner.
+- **Weak spots:**
+  - The chart is only as good as the split. When arms or the neck stay on the body, the body's rings jump onto them, and you get rounds like "sc 16, inc x6, sc 2" and a ragged outline. Cutting the arms off (click them) fixes it.
+  - Automatic split: on the ball bear it misses one leg and cuts a lump off the back ("Tail"). On the standing bear the head reaches down into the shoulders.
+  - "Smaller" on that head jumps all the way to a thin cap on top, and then the names get re-guessed (the ears get called "Arm").
+  - "Make 2" pieces use the first one's chart; the mirror twin's shaping should be flipped left to right.
