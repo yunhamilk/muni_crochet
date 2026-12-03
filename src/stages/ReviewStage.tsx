@@ -1,8 +1,10 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { ModelViewer } from './ModelViewer'
+import { PieceShapeControls } from './PieceShapeControls'
 import type { Pieces } from './usePieces'
 import { UP_AXES, type Placement, type UpAxis } from '../lib/meshPrep'
-import type { PartsPattern } from '../lib/partPattern'
+import type { PartsPattern, PieceShape } from '../lib/partPattern'
+import { assemble, type Affine } from '../lib/pose'
 import type { Gauge } from '../lib/pieces'
 import type { MeshData } from '../lib/slice'
 
@@ -16,6 +18,9 @@ interface Props {
   onTidy: (t: boolean) => void
   pattern: PartsPattern | null
   pieces: Pieces
+  /** Every piece cut out on its own, and where each one ends up after the user's changes. */
+  shapes: PieceShape[] | null
+  poses: Affine[] | null
 }
 
 const AXIS_LABEL: Record<UpAxis, string> = {
@@ -32,34 +37,49 @@ export const PIECE_COLORS = ['#e8a0b4', '#6fa8dc', '#93c47d', '#f6b26b', '#b4a7d
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
 
 /** Stand the model up, choose its size and the stitch size, and check the pieces. */
-export function ReviewStage({ mesh, placement, onPlacement, gauge, onGauge, tidy, onTidy, pattern, pieces }: Props) {
+export function ReviewStage({ mesh, placement, onPlacement, gauge, onGauge, tidy, onTidy, pattern, pieces, shapes, poses }: Props) {
   const { grouping, selected } = pieces
+  // The selected part (part ids: 0 = body, then one per cut).
+  const selectedPart = selected === null ? null : selected + 1
+  // Show only the selected piece, on its own.
+  const [alone, setAlone] = useState(false)
+  const showAlone = alone && selectedPart !== null
+
+  // The pieces put together where the user moved them.
+  const assembly = useMemo(() => {
+    if (!shapes || !poses) return null
+    return assemble(shapes, poses, showAlone ? (i) => i === selectedPart : undefined)
+  }, [shapes, poses, showAlone, selectedPart])
+
   // Color every triangle by its piece. With a piece selected, the others fade.
   const faceColors = useMemo(() => {
-    if (!grouping) return null
-    const selectedPart = selected === null ? -1 : selected + 1
+    if (!grouping || !assembly) return null
     const colors = grouping.parts.map((p) => {
       const c = rgb(PIECE_COLORS[p.id % PIECE_COLORS.length])
-      return selectedPart >= 0 && p.id !== selectedPart ? c.map((x) => 0.55 * x + 0.4) : c
+      return selectedPart !== null && p.id !== selectedPart ? c.map((x) => 0.55 * x + 0.4) : c
     })
-    const out = new Float32Array(grouping.faceParts.length * 3)
-    grouping.faceParts.forEach((p, t) => out.set(colors[p], t * 3))
+    const out = new Float32Array(assembly.facePiece.length * 3)
+    assembly.facePiece.forEach((p, t) => out.set(colors[p], t * 3))
     return out
-  }, [grouping, selected])
+  }, [grouping, assembly, selectedPart])
 
   if (!mesh) return <p className="placeholder">Make or load a 3D model in step 2 first.</p>
   const set = (p: Partial<Placement>) => onPlacement({ ...placement, ...p })
   const num = (v: string, fallback: number) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : fallback)
   const rounds = pattern?.pieces.reduce((n, p) => n + p.counts.length, 0) ?? 0
 
-  const clickFace = (face: number, corners: [number, number, number]) => {
-    if (!grouping) return
-    const part = grouping.faceParts[face]
-    if (part === 0) pieces.addAt(corners[0])
-    else pieces.select(part - 1 === selected ? null : part - 1)
+  const clickFace = (face: number) => {
+    if (!grouping || !assembly || !pieces.partModel) return
+    const part = assembly.facePiece[face]
+    const source = assembly.faceSource[face]
+    // Clicking the body makes a new piece there (unless it's a filled-in hole).
+    if (part === 0 && source >= 0 && selectedPart !== 0) pieces.addAt(pieces.partModel.mesh.index![source * 3])
+    else pieces.select(part === selectedPart ? null : part - 1)
   }
   const nameOf = (part: number) => pattern?.partNames[part] ?? (part === 0 ? 'Body' : 'Piece')
-  const selectedPart = selected === null ? null : selected + 1
+  // The selected piece's pattern, to show how changes affect it.
+  const selectedPiece = selectedPart === null || !pattern ? null
+    : pattern.pieces[pattern.pieceParts.findIndex((ps) => ps.includes(selectedPart))] ?? null
 
   return (
     <div className="stage review">
@@ -89,12 +109,12 @@ export function ReviewStage({ mesh, placement, onPlacement, gauge, onGauge, tidy
             <p className="hint">
               Each color is a piece you crochet separately and sew on. They're cut where the shape creases in (the base
               of an ear, a neck). <strong>Click the body</strong> to make the part you clicked its own piece.{' '}
-              <strong>Click a piece</strong> to change it.
+              <strong>Click a piece</strong> (or the body in this list) to change its shape.
             </p>
             <ul className="piece-list">
               {grouping.parts.filter((p) => p.area > 0).map((p) => (
                 <li key={p.id} className={p.id === selectedPart ? 'selected' : ''}>
-                  <button className="piece-pick" onClick={() => pieces.select(p.id === 0 || p.id === selectedPart ? null : p.id - 1)}>
+                  <button className="piece-pick" onClick={() => pieces.select(p.id === selectedPart ? null : p.id - 1)}>
                     <span className="swatch" style={{ background: PIECE_COLORS[p.id % PIECE_COLORS.length] }} />
                     {nameOf(p.id)}
                     {p.id > 0 && <span className="muted small"> on the {nameOf(p.parent).toLowerCase()}</span>}
@@ -102,14 +122,27 @@ export function ReviewStage({ mesh, placement, onPlacement, gauge, onGauge, tidy
                 </li>
               ))}
             </ul>
-            {selectedPart !== null && (
+            {selectedPart !== null && selectedPart > 0 && (
               <div className="piece-actions">
+                <span className="small muted">Where it's cut off:</span>
                 <button onClick={() => pieces.resize(-1)} title="Cut at the next crease nearer the tip">Smaller</button>
                 <button onClick={() => pieces.resize(1)} title="Cut at the next crease farther out">Bigger</button>
                 <button onClick={pieces.remove}>Join back on</button>
               </div>
             )}
             {pieces.message && <p className="hint">{pieces.message}</p>}
+            {selectedPart !== null && (
+              <PieceShapeControls
+                name={nameOf(selectedPart)}
+                isBody={selectedPart === 0}
+                edit={pieces.edit}
+                onEdit={pieces.setEdit}
+                moveRange={placement.heightCm / 2}
+                alone={alone}
+                onAlone={setAlone}
+                piece={selectedPiece}
+              />
+            )}
             {!pieces.isSuggested && <button className="small" onClick={pieces.reset}>Use the suggested pieces again</button>}
           </>
         )}
@@ -143,7 +176,8 @@ export function ReviewStage({ mesh, placement, onPlacement, gauge, onGauge, tidy
         )}
       </section>
       <section className="view">
-        <ModelViewer mesh={mesh} floor faceColors={faceColors} onFaceClick={clickFace} />
+        <ModelViewer mesh={assembly?.mesh ?? mesh} fitKey={showAlone ? `alone-${selectedPart}` : mesh}
+          floor={!showAlone} faceColors={faceColors} onFaceClick={clickFace} />
       </section>
     </div>
   )

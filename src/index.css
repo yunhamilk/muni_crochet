@@ -71,3 +71,10 @@ button:disabled { opacity: 0.5; cursor: default; }
 .piece-list li.selected .piece-pick { border-color: var(--accent); background: #fbeef2; }
 .swatch { width: 14px; height: 14px; border-radius: 4px; flex: none; border: 1px solid rgba(0, 0, 0, 0.15); }
 .piece-actions { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+
+/* Review stage: reshaping one piece */
+.shape-box { margin: 12px 0; padding: 10px 12px; background: white; border: 1px solid var(--muted); border-radius: 8px; }
+.shape-box h3 { font-size: 1rem; margin: 0 0 4px; }
+.shape-box .col { margin: 8px 0; }
+.shape-box details { margin: 8px 0; }
+.shape-box summary { cursor: pointer; color: var(--accent); }

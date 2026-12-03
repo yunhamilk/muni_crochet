@@ -12,8 +12,9 @@
 // - Holes left where other pieces were cut off are filled in first: the
 //   body is crocheted closed there and the pieces are sewn on top.
 
-import { buildTopology, geodesic, levelLengths } from './geodesic'
+import { buildTopology, geodesic, levelLengths, type Topology } from './geodesic'
 import type { PartGrouping } from './parts'
+import { NO_EDIT, stretchMesh, type Frame, type PieceEdit } from './pose'
 import { closeOff, DEFAULT_GAUGE, tidyCounts, type Gauge, type PatternPiece, type PatternResult } from './pieces'
 import type { MeshData } from './slice'
 import { stitchCountsFromCircumferences } from './stitches'
@@ -29,13 +30,22 @@ export interface PartsPattern extends PatternResult {
 }
 
 /**
- * The pattern for every piece. `placed` is the model stood up and sized in cm
- * (same points and triangles as the mesh the grouping was made from).
+ * Every piece cut out on its own. `placed` is the model stood up and sized in
+ * cm (same points and triangles as the mesh the grouping was made from).
  */
-export function patternFromParts(placed: MeshData, grouping: PartGrouping, gauge: Gauge = DEFAULT_GAUGE, tidy = true): PartsPattern {
+export function pieceShapes(placed: MeshData, grouping: PartGrouping): PieceShape[] {
   const { parts, faceParts } = grouping
+  return parts.map((p) => pieceShape(placed, faceParts, p.id, p.parent, parts.length))
+}
+
+/**
+ * The pattern for every piece. `edits` (one per part, optional) are the
+ * changes the user made to each piece's size and shape.
+ */
+export function patternFromParts(shapes: PieceShape[], grouping: PartGrouping, gauge: Gauge = DEFAULT_GAUGE, tidy = true, edits: PieceEdit[] = []): PartsPattern {
+  const { parts } = grouping
   const warnings: string[] = []
-  const info = parts.map((p) => pieceShape(placed, faceParts, p.id, p.parent, parts.length))
+  const info = shapes
   const names = nameParts(grouping, info)
 
   type Written = { part: number; counts: number[]; open: boolean }
@@ -43,7 +53,7 @@ export function patternFromParts(placed: MeshData, grouping: PartGrouping, gauge
   let dropped = 0
   for (const p of parts) {
     if (p.area === 0) continue
-    const circs = ringsOf(info[p.id], gauge.rowHeight)
+    const circs = ringsOf(info[p.id], gauge.rowHeight, edits[p.id] ?? NO_EDIT)
     if (!circs || circs.length < MIN_ROUNDS) {
       dropped++
       continue
@@ -94,8 +104,14 @@ function similar(a: number[], b: number[]): boolean {
 }
 
 /** One piece cut out on its own, with its holes filled and where its rounds start. */
-interface PieceShape {
+export interface PieceShape {
   mesh: MeshData
+  /** The original model's triangle for each of the piece's own triangles (the filled-in holes come after these). */
+  faces: number[]
+  /** Where it's sewn on and which way it points (see pose.ts). */
+  frame: Frame
+  /** Where the magic ring goes (a point of `mesh`). */
+  start: number
   /** Points around the edge where it's sewn on (empty for a closed piece). */
   openEdge: number[]
   hasOpenEnd: boolean
@@ -136,8 +152,10 @@ function pieceShape(placed: MeshData, faceParts: Int32Array, part: number, paren
     return j
   }
   const edgeUse = new Map<number, number>()
+  const faces: number[] = []
   for (let t = 0; t < faceParts.length; t++) {
     if (faceParts[t] !== part) continue
+    faces.push(t)
     for (let k = 0; k < 3; k++) {
       index.push(id(idx[t * 3 + k]))
       const kk = key(idx[t * 3 + k], idx[t * 3 + ((k + 1) % 3)])
@@ -194,27 +212,57 @@ function pieceShape(placed: MeshData, faceParts: Int32Array, part: number, paren
       max[j] = Math.max(max[j], x)
       center[j] += x / realPoints
     }
-  return { mesh: { positions, index }, openEdge, hasOpenEnd: openEdge.length > 0, center, min, max, realPoints }
+  const mesh = { positions, index }
+  const hasOpenEnd = openEdge.length > 0
+  const start = realPoints > 0 ? magicRingPoint(buildTopology(mesh), openEdge, realPoints) : 0
+  // Pivot: the middle of where it's sewn on (for the body: its middle). Axis: toward the magic ring.
+  const pivot: [number, number, number] = [center[0], center[1], center[2]]
+  let axis: [number, number, number] = [0, 1, 0]
+  if (hasOpenEnd) {
+    pivot.fill(0)
+    for (const v of openEdge) for (let j = 0; j < 3; j++) pivot[j] += positions[v * 3 + j] / openEdge.length
+    const a = [0, 1, 2].map((j) => positions[start * 3 + j] - pivot[j])
+    const len = Math.hypot(a[0], a[1], a[2])
+    if (len > 0) axis = [a[0] / len, a[1] / len, a[2] / len]
+  }
+  return { mesh, faces, frame: { pivot, axis }, start, openEdge, hasOpenEnd, center, min, max, realPoints }
+}
+
+/**
+ * Where the magic ring goes: for a piece sewn onto another, the point
+ * farthest from where it's sewn on; for the body, its lowest point.
+ */
+function magicRingPoint(topo: Topology, openEdge: number[], realPoints: number): number {
+  const p = topo.positions
+  let start = 0
+  if (openEdge.length > 0) {
+    const fromEdge = geodesic(topo, openEdge)
+    for (let v = 0; v < realPoints; v++) if (Number.isFinite(fromEdge[v]) && fromEdge[v] > fromEdge[start]) start = v
+  } else {
+    for (let v = 0; v < realPoints; v++) if (p[v * 3 + 1] < p[start * 3 + 1]) start = v
+  }
+  return start
 }
 
 /**
  * Ring length at every round of a piece, from the magic ring outward.
  * Null if the piece is empty.
  */
-function ringsOf(shape: PieceShape, rowHeight: number): number[] | null {
+/** Rings already worked out, per piece and size (changing one piece shouldn't redo the others). */
+const ringCache = new WeakMap<PieceShape, Map<string, number[] | null>>()
+
+function ringsOf(shape: PieceShape, rowHeight: number, edit: PieceEdit): number[] | null {
+  let cache = ringCache.get(shape)
+  if (!cache) ringCache.set(shape, (cache = new Map()))
+  const key = `${rowHeight}|${edit.size}|${edit.length}|${edit.width}`
+  if (!cache.has(key)) cache.set(key, measureRings(shape, rowHeight, edit))
+  return cache.get(key)!
+}
+
+function measureRings(shape: PieceShape, rowHeight: number, edit: PieceEdit): number[] | null {
   if (shape.realPoints === 0) return null
-  const topo = buildTopology(shape.mesh)
-  const p = topo.positions
-  let start = 0
-  if (shape.hasOpenEnd) {
-    // The magic ring goes at the point farthest from where it's sewn on.
-    const fromEdge = geodesic(topo, shape.openEdge)
-    for (let v = 0; v < shape.realPoints; v++) if (Number.isFinite(fromEdge[v]) && fromEdge[v] > fromEdge[start]) start = v
-  } else {
-    // A closed piece (the body) starts at the bottom.
-    for (let v = 0; v < shape.realPoints; v++) if (p[v * 3 + 1] < p[start * 3 + 1]) start = v
-  }
-  const d = geodesic(topo, [start])
+  const topo = buildTopology(stretchMesh(shape.mesh, shape.frame, edit))
+  const d = geodesic(topo, [shape.start])
   let total = 0
   if (shape.hasOpenEnd) {
     for (const v of shape.openEdge) total += d[v] / shape.openEdge.length // stop at the cut

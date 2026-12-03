@@ -13,15 +13,17 @@ interface Props {
   faceColors?: Float32Array | null
   /** Called with the clicked triangle's number and the three points of it. */
   onFaceClick?: (face: number, corners: [number, number, number]) => void
+  /** The camera re-fits when this changes (default: when `mesh` is a new object). Lets a model change shape without the view jumping. */
+  fitKey?: object | string | null
 }
 
 /** A number per mesh object, so the camera re-fits for a new or resized model but not for a color change. */
 const meshIds = new WeakMap<object, number>()
 let nextMeshId = 1
-const meshId = (m: MeshData) => meshIds.get(m) ?? (meshIds.set(m, nextMeshId++), nextMeshId - 1)
+const meshId = (m: object) => meshIds.get(m) ?? (meshIds.set(m, nextMeshId++), nextMeshId - 1)
 
 /** Shows a 3D model. Drag to rotate, scroll to zoom, right-drag to pan. */
-export function ModelViewer({ mesh, floor = false, faceColors, onFaceClick }: Props) {
+export function ModelViewer({ mesh, floor = false, faceColors, onFaceClick, fitKey }: Props) {
   const geometry = useMemo(() => {
     if (!mesh) return null
     const g = new BufferGeometry()
@@ -64,7 +66,7 @@ export function ModelViewer({ mesh, floor = false, faceColors, onFaceClick }: Pr
         <directionalLight position={[3, 4, 5]} intensity={1.2} />
         <directionalLight position={[-4, -2, -3]} intensity={0.4} />
         {/* Bounds zooms the camera to fit whatever model is inside (when the model changes, not its colors). */}
-        <Bounds key={mesh ? meshId(mesh) : 'sphere'} fit clip observe margin={1.3}>
+        <Bounds key={typeof fitKey === 'string' ? fitKey : fitKey ? meshId(fitKey) : mesh ? meshId(mesh) : 'sphere'} fit clip observe margin={1.3}>
           {geometry ? (
             <mesh geometry={geometry} onClick={click}>
               <meshStandardMaterial color={faceColors ? 'white' : '#e8a0b4'} vertexColors={!!faceColors} roughness={0.8} />
