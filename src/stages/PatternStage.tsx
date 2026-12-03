@@ -1,4 +1,7 @@
-import { formatPattern } from '../lib/stitches'
+import { useState } from 'react'
+import { chartPattern, type ChartRound } from '../lib/chart'
+import { formatPattern, formatRound } from '../lib/stitches'
+import { StitchChart } from './StitchChart'
 
 /** One crocheted part of the toy (head, body, ear...) and its stitch count per round. */
 export interface Piece {
@@ -8,21 +11,55 @@ export interface Piece {
   note?: string
   /** Left open to stuff and sew on, so it isn't closed off. */
   open?: boolean
+  /** Every round's stitches from the seam (where the incs and decs go). */
+  chart?: ChartRound[]
 }
 
-export function PatternStage({ pieces }: { pieces: Piece[] }) {
+export function PatternStage({ pieces, rowHeight }: { pieces: Piece[]; rowHeight: number }) {
   if (pieces.length === 0) return <p className="placeholder">Make a 3D model first, then the pattern shows up here.</p>
+  const shaped = pieces.some((p) => p.chart?.some((r) => r.shaped))
   return (
     <div className="stage pattern">
-      {pieces.map((p) => (
-        <section key={p.name}>
-          <h2>{p.name}{p.note ? ` (${p.note})` : ''}</h2>
-          <ol className="rounds">
-            {formatPattern(p.counts).map((line) => <li key={line}>{line}</li>)}
-          </ol>
-          <p className="muted">{p.open ? 'Fasten off, leaving a long tail for sewing. Stuff, then sew on.' : 'Stuff firmly, close the last stitches and fasten off.'}</p>
-        </section>
-      ))}
+      <section className="pattern-intro">
+        <p className="small">
+          Every round starts at the <strong>back</strong> of the piece: keep a stitch marker in the first stitch.
+          {shaped && <> Rounds marked <span className="shaped-tag">shaped</span> put their increases or decreases where the piece bulges, so follow them stitch by stitch.</>}
+          {' '}Right-handed: work counterclockwise (looking at the outside).
+        </p>
+      </section>
+      {pieces.map((p) => <PieceSection key={p.name} piece={p} rowHeight={rowHeight} />)}
     </div>
+  )
+}
+
+function PieceSection({ piece: p, rowHeight }: { piece: Piece; rowHeight: number }) {
+  const [showChart, setShowChart] = useState(false)
+  const rounds = p.chart ? chartPattern(p.chart).map((r) => ({ line: formatRound(r), shaped: p.chart![r.from - 1].shaped }))
+    : formatPattern(p.counts).map((line) => ({ line, shaped: false }))
+  return (
+    <section>
+      <h2>{p.name}{p.note ? ` (${p.note})` : ''}</h2>
+      <ol className="rounds">
+        {rounds.map(({ line, shaped }) => (
+          <li key={line}>{line}{shaped && <span className="shaped-tag">shaped</span>}</li>
+        ))}
+      </ol>
+      <p className="muted">{p.open ? 'Fasten off, leaving a long tail for sewing. Stuff, then sew on.' : 'Stuff firmly, close the last stitches and fasten off.'}</p>
+      {p.chart && (
+        <>
+          <button className="small" onClick={() => setShowChart(!showChart)}>{showChart ? 'Hide' : 'Show'} the flat chart</button>
+          {showChart && (
+            <figure className="chart-figure">
+              <StitchChart chart={p.chart} rowHeight={rowHeight} />
+              <figcaption className="hint">
+                The piece cut open at the back and laid flat. Round 1 is at the bottom; each row is as wide as that round.
+                {' '}<span style={{ color: '#8a7d76' }}>× sc</span> · <span style={{ color: '#2f8a57' }}>V inc</span> · <span style={{ color: '#c2571a' }}>Λ dec</span>.
+                {' '}Hover a row to read it.
+              </figcaption>
+            </figure>
+          )}
+        </>
+      )}
+    </section>
   )
 }

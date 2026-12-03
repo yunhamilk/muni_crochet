@@ -15,6 +15,7 @@
 import { buildTopology, geodesic, levelLengths, type Topology } from './geodesic'
 import type { PartGrouping } from './parts'
 import { NO_EDIT, stretchMesh, type Frame, type PieceEdit } from './pose'
+import { chartRounds, traceRings, type Ring } from './chart'
 import { closeOff, DEFAULT_GAUGE, tidyCounts, type Gauge, type PatternPiece, type PatternResult } from './pieces'
 import type { MeshData } from './slice'
 import { stitchCountsFromCircumferences } from './stitches'
@@ -48,13 +49,14 @@ export function patternFromParts(shapes: PieceShape[], grouping: PartGrouping, g
   const info = shapes
   const names = nameParts(grouping, info)
 
-  type Written = { part: number; counts: number[]; open: boolean }
+  type Written = { part: number; counts: number[]; open: boolean; rings: (Ring | null)[] }
   const written: Written[] = []
   let dropped = 0
   for (const p of parts) {
     if (p.area === 0) continue
-    const circs = ringsOf(info[p.id], gauge.rowHeight, edits[p.id] ?? NO_EDIT)
-    if (!circs || circs.length < MIN_ROUNDS) {
+    const measured = ringsOf(info[p.id], gauge.rowHeight, edits[p.id] ?? NO_EDIT)
+    const circs = measured?.lens
+    if (!measured || !circs || circs.length < MIN_ROUNDS) {
       dropped++
       continue
     }
@@ -62,7 +64,7 @@ export function patternFromParts(shapes: PieceShape[], grouping: PartGrouping, g
     let counts = stitchCountsFromCircumferences(circs, gauge.stitchWidth)
     if (tidy) counts = tidyCounts(counts)
     if (!open) counts = closeOff(counts, tidy ? 6 : 1)
-    written.push({ part: p.id, counts, open })
+    written.push({ part: p.id, counts, open, rings: measured.rings })
   }
   if (dropped > 0) warnings.push(`${dropped} tiny piece${dropped > 1 ? 's were' : ' was'} too small to crochet and left out. Make the toy bigger or join ${dropped > 1 ? 'them' : 'it'} back on.`)
 
@@ -90,7 +92,9 @@ export function patternFromParts(shapes: PieceShape[], grouping: PartGrouping, g
       g.parts.length > 1 ? `make ${g.parts.length}` : '',
       g.open ? `start at the tip; leave the last round open, stuff, and sew onto the ${names[parent].toLowerCase()}` : '',
     ].filter(Boolean).join('; ')
-    return { name, counts: g.counts, ...(note ? { note } : {}), ...(g.open ? { open: true } : {}) }
+    // The flat chart, and where in each round the incs and decs go.
+    const chart = chartRounds(g.counts, g.rings, gauge.stitchWidth, gauge.rowHeight)
+    return { name, counts: g.counts, chart, ...(note ? { note } : {}), ...(g.open ? { open: true } : {}) }
   })
   return { pieces, warnings, maxLoops: parts.length, partNames: names, pieceParts: groups.map((g) => g.parts) }
 }
@@ -248,10 +252,16 @@ function magicRingPoint(topo: Topology, openEdge: number[], realPoints: number):
  * Ring length at every round of a piece, from the magic ring outward.
  * Null if the piece is empty.
  */
-/** Rings already worked out, per piece and size (changing one piece shouldn't redo the others). */
-const ringCache = new WeakMap<PieceShape, Map<string, number[] | null>>()
+/** Every round's ring: its length, and its line on the piece (for the chart). */
+interface Measured {
+  lens: number[]
+  rings: (Ring | null)[]
+}
 
-function ringsOf(shape: PieceShape, rowHeight: number, edit: PieceEdit): number[] | null {
+/** Rings already worked out, per piece and size (changing one piece shouldn't redo the others). */
+const ringCache = new WeakMap<PieceShape, Map<string, Measured | null>>()
+
+function ringsOf(shape: PieceShape, rowHeight: number, edit: PieceEdit): Measured | null {
   let cache = ringCache.get(shape)
   if (!cache) ringCache.set(shape, (cache = new Map()))
   const key = `${rowHeight}|${edit.size}|${edit.length}|${edit.width}`
@@ -259,9 +269,10 @@ function ringsOf(shape: PieceShape, rowHeight: number, edit: PieceEdit): number[
   return cache.get(key)!
 }
 
-function measureRings(shape: PieceShape, rowHeight: number, edit: PieceEdit): number[] | null {
+function measureRings(shape: PieceShape, rowHeight: number, edit: PieceEdit): Measured | null {
   if (shape.realPoints === 0) return null
-  const topo = buildTopology(stretchMesh(shape.mesh, shape.frame, edit))
+  const mesh = stretchMesh(shape.mesh, shape.frame, edit)
+  const topo = buildTopology(mesh)
   const d = geodesic(topo, [shape.start])
   let total = 0
   if (shape.hasOpenEnd) {
@@ -272,7 +283,9 @@ function measureRings(shape: PieceShape, rowHeight: number, edit: PieceEdit): nu
   const rounds = Math.max(1, Math.round(total / rowHeight))
   const levels = Array.from({ length: rounds }, (_, k) => ((k + 1) * total) / rounds)
   const lens = levelLengths(topo, d, levels)
-  if (!shape.hasOpenEnd) return lens
+  const seam = seamDirection(shape.frame.axis)
+  const outward = facesOutward(mesh) ? 1 : -1
+  if (!shape.hasOpenEnd) return { lens, rings: traceRings(topo, d, levels, seam, outward) }
   // Rings past the nearest point of the open edge run off the piece and come
   // out short. (The edge itself zig-zags along triangle edges, so it measures
   // too long.) From there on, keep the size of the last full ring.
@@ -280,7 +293,40 @@ function measureRings(shape: PieceShape, rowHeight: number, edit: PieceEdit): nu
   for (const v of shape.openEdge) near = Math.min(near, d[v])
   const lastFull = levelLengths(topo, d, [near * 0.999])[0]
   for (let k = 0; k < levels.length; k++) if (levels[k] > near) lens[k] = lastFull
-  return lens
+  const ringLevels = levels.map((L) => Math.min(L, near * 0.999))
+  return { lens, rings: traceRings(topo, d, ringLevels, seam, outward) }
+}
+
+/**
+ * Where the rounds start (the seam, where the stitch marker goes): at the
+ * back, as in most patterns. For a piece pointing forward or back (a snout,
+ * a tail), underneath instead.
+ */
+function seamDirection(axis: number[]): number[] {
+  const back = [0, 0, -1]
+  const along = axis[0] * back[0] + axis[1] * back[1] + axis[2] * back[2]
+  const pref = Math.abs(along) > 0.8 ? [0, -1, 0] : back
+  const a = pref[0] * axis[0] + pref[1] * axis[1] + pref[2] * axis[2]
+  const v = pref.map((x, j) => x - a * axis[j])
+  const len = Math.hypot(v[0], v[1], v[2]) || 1
+  return v.map((x) => x / len)
+}
+
+/** Do the triangles face outward (counterclockwise seen from outside)? Checked with the signed volume. */
+function facesOutward(mesh: MeshData): boolean {
+  const p = mesh.positions
+  const idx = mesh.index!
+  const c = [0, 0, 0]
+  const n = p.length / 3
+  for (let v = 0; v < n; v++) for (let j = 0; j < 3; j++) c[j] += p[v * 3 + j] / n
+  let vol = 0
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = [0, 1, 2].map((j) => p[idx[t] * 3 + j] - c[j])
+    const b = [0, 1, 2].map((j) => p[idx[t + 1] * 3 + j] - c[j])
+    const e = [0, 1, 2].map((j) => p[idx[t + 2] * 3 + j] - c[j])
+    vol += a[0] * (b[1] * e[2] - b[2] * e[1]) - a[1] * (b[0] * e[2] - b[2] * e[0]) + a[2] * (b[0] * e[1] - b[1] * e[0])
+  }
+  return vol >= 0
 }
 
 /**

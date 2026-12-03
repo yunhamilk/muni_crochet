@@ -78,3 +78,13 @@ button:disabled { opacity: 0.5; cursor: default; }
 .shape-box .col { margin: 8px 0; }
 .shape-box details { margin: 8px 0; }
 .shape-box summary { cursor: pointer; color: var(--accent); }
+
+/* Pattern stage: shaped rounds and the flat chart */
+.pattern-intro { flex-basis: 100%; }
+.shaped-tag { margin-left: 8px; padding: 0 6px; font-size: 0.7rem; font-family: system-ui, sans-serif; border-radius: 999px; background: #e7f3ec; color: #2f8a57; border: 1px solid #b9dcc7; }
+.chart-figure { margin: 8px 0 0; overflow-x: auto; }
+.stitch-chart { display: block; width: 100%; height: auto; background: white; border: 1px solid var(--muted); border-radius: 8px; }
+.chart-outline { fill: #fbeef2; stroke: var(--accent); stroke-width: 1; }
+.chart-row-bg { fill: transparent; }
+.chart-row:hover .chart-row-bg { fill: rgba(199, 107, 134, 0.15); }
+.chart-label { font-size: 10px; fill: #8a7d76; font-family: system-ui, sans-serif; }

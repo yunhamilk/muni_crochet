@@ -85,7 +85,7 @@ export default function App() {
                 {placement.heightCm} cm tall · stitch {gauge.stitchWidth} × {gauge.rowHeight} cm · single crochet in continuous rounds
               </p>
             )}
-            {!pieces.finding && <PatternStage pieces={patternPieces} />}
+            {!pieces.finding && <PatternStage pieces={patternPieces} rowHeight={gauge.rowHeight} />}
           </div>
         )}
         {stage === 'Follow Along' && <p className="placeholder">{stage}: coming soon</p>}
