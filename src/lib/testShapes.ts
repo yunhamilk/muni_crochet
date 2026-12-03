@@ -28,3 +28,36 @@ export const BEAR_BALLS: [number, number, number, number][] = [
   [0.38, 0.82, 0.5, 0.055], // left ear
   [0.62, 0.82, 0.5, 0.055], // right ear
 ]
+
+/**
+ * Balls joined with a visible crease where they meet, like a stuffed toy
+ * sewn from separate pieces (blobMesh's metaballs melt into each other
+ * instead). Same coordinates as blobMesh.
+ */
+export function unionMesh(balls: [number, number, number, number][], resolution = 72): MeshData {
+  const mc = new MarchingCubes(resolution, new MeshBasicMaterial(), false, false, 600000)
+  const s = mc.size
+  // Positive inside: how far inside the nearest ball each grid point is.
+  for (let z = 0; z < s; z++)
+    for (let y = 0; y < s; y++)
+      for (let x = 0; x < s; x++) {
+        let v = -Infinity
+        for (const [bx, by, bz, r] of balls) v = Math.max(v, r - Math.hypot(x / s - bx, y / s - by, z / s - bz))
+        mc.field[x + y * s + z * s * s] = v
+      }
+  mc.isolation = 0
+  mc.update()
+  return weld({ positions: mc.positionArray.slice(0, mc.count * 3) })
+}
+
+/** A sitting bear made of balls: body, head, ears, legs, and arms reaching out sideways. */
+export const BALL_BEAR: [number, number, number, number][] = [
+  [0.5, 0.38, 0.5, 0.17], // body
+  [0.5, 0.64, 0.5, 0.13], // head
+  [0.4, 0.77, 0.5, 0.05], // left ear
+  [0.6, 0.77, 0.5, 0.05], // right ear
+  [0.42, 0.2, 0.5, 0.07], // left leg
+  [0.58, 0.2, 0.5, 0.07], // right leg
+  [0.31, 0.45, 0.5, 0.05], [0.25, 0.45, 0.5, 0.045], // left arm
+  [0.69, 0.45, 0.5, 0.05], [0.75, 0.45, 0.5, 0.045], // right arm
+]

@@ -6,6 +6,8 @@ export interface Piece {
   counts: number[]
   /** e.g. "make 2" for ears */
   note?: string
+  /** Left open to stuff and sew on, so it isn't closed off. */
+  open?: boolean
 }
 
 export function PatternStage({ pieces }: { pieces: Piece[] }) {
@@ -18,7 +20,7 @@ export function PatternStage({ pieces }: { pieces: Piece[] }) {
           <ol className="rounds">
             {formatPattern(p.counts).map((line) => <li key={line}>{line}</li>)}
           </ol>
-          <p className="muted">Stuff firmly, then fasten off.</p>
+          <p className="muted">{p.open ? 'Fasten off, leaving a long tail for sewing. Stuff, then sew on.' : 'Stuff firmly, close the last stitches and fasten off.'}</p>
         </section>
       ))}
     </div>

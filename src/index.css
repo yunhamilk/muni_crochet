@@ -64,3 +64,10 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .small { font-size: 0.85rem; }
 .erased { color: #e63c3c; font-weight: 600; }
+
+/* Review stage: list of pieces */
+.piece-list { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 4px; }
+.piece-pick { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border-color: transparent; padding: 4px 8px; }
+.piece-list li.selected .piece-pick { border-color: var(--accent); background: #fbeef2; }
+.swatch { width: 14px; height: 14px; border-radius: 4px; flex: none; border: 1px solid rgba(0, 0, 0, 0.15); }
+.piece-actions { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }

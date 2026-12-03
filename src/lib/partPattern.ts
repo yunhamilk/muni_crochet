@@ -1,0 +1,272 @@
+// Write a crochet pattern for each piece found by parts.ts.
+//
+// Real crochet rounds are rings at equal distance from the magic ring,
+// measured along the fabric. So for each piece we pick where the magic ring
+// goes, measure surface distances from there (geodesic.ts), and read off the
+// length of the ring every row-height along. That works the same for a leg
+// pointing down, an arm pointing sideways or an ear on top.
+//
+// - A piece sewn onto another (an ear, an arm) starts at its far end and
+//   stops at the cut, left open to stuff and sew on.
+// - The main body starts at its lowest point and closes at the top.
+// - Holes left where other pieces were cut off are filled in first: the
+//   body is crocheted closed there and the pieces are sewn on top.
+
+import { buildTopology, geodesic, levelLengths } from './geodesic'
+import type { PartGrouping } from './parts'
+import { closeOff, DEFAULT_GAUGE, tidyCounts, type Gauge, type PatternPiece, type PatternResult } from './pieces'
+import type { MeshData } from './slice'
+import { stitchCountsFromCircumferences } from './stitches'
+
+/** A piece needs at least this many rounds to be worth crocheting. */
+const MIN_ROUNDS = 2
+
+export interface PartsPattern extends PatternResult {
+  /** A short name for every part (index = part id), e.g. "Ear". */
+  partNames: string[]
+  /** Which part ids each written piece covers ("make 2" pieces cover two). */
+  pieceParts: number[][]
+}
+
+/**
+ * The pattern for every piece. `placed` is the model stood up and sized in cm
+ * (same points and triangles as the mesh the grouping was made from).
+ */
+export function patternFromParts(placed: MeshData, grouping: PartGrouping, gauge: Gauge = DEFAULT_GAUGE, tidy = true): PartsPattern {
+  const { parts, faceParts } = grouping
+  const warnings: string[] = []
+  const info = parts.map((p) => pieceShape(placed, faceParts, p.id, p.parent, parts.length))
+  const names = nameParts(grouping, info)
+
+  type Written = { part: number; counts: number[]; open: boolean }
+  const written: Written[] = []
+  let dropped = 0
+  for (const p of parts) {
+    if (p.area === 0) continue
+    const circs = ringsOf(info[p.id], gauge.rowHeight)
+    if (!circs || circs.length < MIN_ROUNDS) {
+      dropped++
+      continue
+    }
+    const open = p.parent >= 0 && info[p.id].hasOpenEnd
+    let counts = stitchCountsFromCircumferences(circs, gauge.stitchWidth)
+    if (tidy) counts = tidyCounts(counts)
+    if (!open) counts = closeOff(counts, tidy ? 6 : 1)
+    written.push({ part: p.id, counts, open })
+  }
+  if (dropped > 0) warnings.push(`${dropped} tiny piece${dropped > 1 ? 's were' : ' was'} too small to crochet and left out. Make the toy bigger or join ${dropped > 1 ? 'them' : 'it'} back on.`)
+
+  // Matching pieces (left and right ear) become one piece with "make 2".
+  type Group = Written & { parts: number[] }
+  const groups: Group[] = []
+  for (const w of written) {
+    const twin = groups.find((g) => g.part !== 0 && w.part !== 0 && names[g.part] === names[w.part] &&
+      parts[g.part].parent === parts[w.part].parent && g.open === w.open && similar(g.counts, w.counts))
+    if (twin) twin.parts.push(w.part)
+    else groups.push({ ...w, parts: [w.part] })
+  }
+  // Main body first, then biggest pieces first.
+  const size = (g: Group) => g.counts.reduce((a, b) => a + b, 0)
+  groups.sort((a, b) => (a.part === 0 ? -1 : b.part === 0 ? 1 : size(b) - size(a)))
+  const total: Record<string, number> = {}
+  for (const g of groups) total[names[g.part]] = (total[names[g.part]] ?? 0) + 1
+  const seen: Record<string, number> = {}
+  const pieces: PatternPiece[] = groups.map((g) => {
+    const base = names[g.part]
+    seen[base] = (seen[base] ?? 0) + 1
+    const name = total[base] > 1 ? `${base} ${seen[base]}` : base
+    const parent = parts[g.part].parent
+    const note = [
+      g.parts.length > 1 ? `make ${g.parts.length}` : '',
+      g.open ? `start at the tip; leave the last round open, stuff, and sew onto the ${names[parent].toLowerCase()}` : '',
+    ].filter(Boolean).join('; ')
+    return { name, counts: g.counts, ...(note ? { note } : {}), ...(g.open ? { open: true } : {}) }
+  })
+  return { pieces, warnings, maxLoops: parts.length, partNames: names, pieceParts: groups.map((g) => g.parts) }
+}
+
+/** Two pieces are the same if they have about the same rounds. */
+function similar(a: number[], b: number[]): boolean {
+  if (Math.abs(a.length - b.length) > 1) return false
+  const n = Math.min(a.length, b.length)
+  for (let i = 0; i < n; i++) if (Math.abs(a[i] - b[i]) > Math.max(2, 0.15 * a[i])) return false
+  return true
+}
+
+/** One piece cut out on its own, with its holes filled and where its rounds start. */
+interface PieceShape {
+  mesh: MeshData
+  /** Points around the edge where it's sewn on (empty for a closed piece). */
+  openEdge: number[]
+  hasOpenEnd: boolean
+  /** Center and size, for naming it. */
+  center: number[]
+  min: number[]
+  max: number[]
+  /** Points in the piece itself (not the filled-in holes). */
+  realPoints: number
+}
+
+function pieceShape(placed: MeshData, faceParts: Int32Array, part: number, parent: number, partCount: number): PieceShape {
+  const idx = placed.index!
+  const pos = placed.positions
+  const nAll = pos.length / 3
+  // Which part is across each edge.
+  const across = new Map<number, number>()
+  const key = (a: number, b: number) => (a < b ? a * nAll + b : b * nAll + a)
+  for (let t = 0; t < faceParts.length; t++)
+    for (let k = 0; k < 3; k++) {
+      const a = idx[t * 3 + k], b = idx[t * 3 + ((k + 1) % 3)]
+      const kk = key(a, b)
+      const other = across.get(kk)
+      // Store "the part of the first triangle seen"; a second triangle of a different part marks a boundary.
+      if (other === undefined) across.set(kk, faceParts[t])
+      else if (other !== faceParts[t]) across.set(kk, faceParts[t] === part ? other : faceParts[t])
+    }
+  const local = new Map<number, number>()
+  const positions: number[] = []
+  const index: number[] = []
+  const id = (v: number) => {
+    let j = local.get(v)
+    if (j === undefined) {
+      j = positions.length / 3
+      local.set(v, j)
+      positions.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2])
+    }
+    return j
+  }
+  const edgeUse = new Map<number, number>()
+  for (let t = 0; t < faceParts.length; t++) {
+    if (faceParts[t] !== part) continue
+    for (let k = 0; k < 3; k++) {
+      index.push(id(idx[t * 3 + k]))
+      const kk = key(idx[t * 3 + k], idx[t * 3 + ((k + 1) % 3)])
+      edgeUse.set(kk, (edgeUse.get(kk) ?? 0) + 1)
+    }
+  }
+  const realPoints = positions.length / 3
+  // Edges used once are on a hole. Group them into holes and note which part is across.
+  const holeEdges: [number, number, number][] = [] // local a, local b, part across
+  const parentOf = new Int32Array(realPoints).map((_, i) => i)
+  const find = (x: number): number => (parentOf[x] === x ? x : (parentOf[x] = find(parentOf[x])))
+  for (let t = 0; t < faceParts.length; t++) {
+    if (faceParts[t] !== part) continue
+    for (let k = 0; k < 3; k++) {
+      const a = idx[t * 3 + k], b = idx[t * 3 + ((k + 1) % 3)]
+      const kk = key(a, b)
+      if (edgeUse.get(kk) !== 1) continue
+      const la = local.get(a)!, lb = local.get(b)!
+      holeEdges.push([la, lb, across.get(kk) ?? -1])
+      parentOf[find(la)] = find(lb)
+    }
+  }
+  const holes = new Map<number, { edges: [number, number][]; votes: number[] }>()
+  for (const [a, b, other] of holeEdges) {
+    const r = find(a)
+    let h = holes.get(r)
+    if (!h) holes.set(r, (h = { edges: [], votes: new Array(partCount + 1).fill(0) }))
+    h.edges.push([a, b])
+    h.votes[other < 0 ? partCount : other]++
+  }
+  // The hole toward the parent is the open end where the piece is sewn on.
+  // Fill every other hole with a fan of triangles to a new center point (the
+  // piece is crocheted closed there, and the smaller piece sewn on top).
+  const openEdge: number[] = []
+  for (const h of holes.values()) {
+    const pts = new Set(h.edges.flat())
+    if (parent >= 0 && h.votes.indexOf(Math.max(...h.votes)) === parent) {
+      openEdge.push(...pts)
+      continue
+    }
+    const c = [0, 0, 0]
+    for (const v of pts) for (let j = 0; j < 3; j++) c[j] += positions[v * 3 + j] / pts.size
+    const center = positions.length / 3
+    positions.push(c[0], c[1], c[2])
+    for (const [a, b] of h.edges) index.push(b, a, center) // reversed, to face outward like the rest
+  }
+  const min = [Infinity, Infinity, Infinity]
+  const max = [-Infinity, -Infinity, -Infinity]
+  const center = [0, 0, 0]
+  for (let v = 0; v < realPoints; v++)
+    for (let j = 0; j < 3; j++) {
+      const x = positions[v * 3 + j]
+      min[j] = Math.min(min[j], x)
+      max[j] = Math.max(max[j], x)
+      center[j] += x / realPoints
+    }
+  return { mesh: { positions, index }, openEdge, hasOpenEnd: openEdge.length > 0, center, min, max, realPoints }
+}
+
+/**
+ * Ring length at every round of a piece, from the magic ring outward.
+ * Null if the piece is empty.
+ */
+function ringsOf(shape: PieceShape, rowHeight: number): number[] | null {
+  if (shape.realPoints === 0) return null
+  const topo = buildTopology(shape.mesh)
+  const p = topo.positions
+  let start = 0
+  if (shape.hasOpenEnd) {
+    // The magic ring goes at the point farthest from where it's sewn on.
+    const fromEdge = geodesic(topo, shape.openEdge)
+    for (let v = 0; v < shape.realPoints; v++) if (Number.isFinite(fromEdge[v]) && fromEdge[v] > fromEdge[start]) start = v
+  } else {
+    // A closed piece (the body) starts at the bottom.
+    for (let v = 0; v < shape.realPoints; v++) if (p[v * 3 + 1] < p[start * 3 + 1]) start = v
+  }
+  const d = geodesic(topo, [start])
+  let total = 0
+  if (shape.hasOpenEnd) {
+    for (const v of shape.openEdge) total += d[v] / shape.openEdge.length // stop at the cut
+  } else {
+    for (const x of d) if (Number.isFinite(x)) total = Math.max(total, x) // go all the way round
+  }
+  const rounds = Math.max(1, Math.round(total / rowHeight))
+  const levels = Array.from({ length: rounds }, (_, k) => ((k + 1) * total) / rounds)
+  const lens = levelLengths(topo, d, levels)
+  if (!shape.hasOpenEnd) return lens
+  // Rings past the nearest point of the open edge run off the piece and come
+  // out short. (The edge itself zig-zags along triangle edges, so it measures
+  // too long.) From there on, keep the size of the last full ring.
+  let near = Infinity
+  for (const v of shape.openEdge) near = Math.min(near, d[v])
+  const lastFull = levelLengths(topo, d, [near * 0.999])[0]
+  for (let k = 0; k < levels.length; k++) if (levels[k] > near) lens[k] = lastFull
+  return lens
+}
+
+/**
+ * Guess a name for each part from where it sits (the body is the biggest;
+ * the model stands with +Y up and faces +Z, as the AI makes them).
+ */
+function nameParts(grouping: PartGrouping, info: PieceShape[]): string[] {
+  const { parts } = grouping
+  const names = parts.map(() => 'Piece')
+  names[0] = 'Body'
+  const main = info[0]
+  const height = main.max[1] - main.min[1] || 1
+  const width = main.max[0] - main.min[0] || 1
+  const depth = main.max[2] - main.min[2] || 1
+  const order = [...parts].sort((a, b) => depthOf(parts, a.id) - depthOf(parts, b.id))
+  for (const p of order) {
+    if (p.id === 0 || p.area === 0) continue
+    const c = info[p.id].center
+    const par = info[p.parent]
+    if (p.parent === 0) {
+      if (c[1] > main.max[1] - 0.3 * height && p.area > 0.15 * parts[0].area) names[p.id] = 'Head'
+      else if (c[1] < main.min[1] + 0.3 * height) names[p.id] = 'Leg'
+      else if (c[2] < main.center[2] - 0.25 * depth && Math.abs(c[0] - main.center[0]) < 0.2 * width) names[p.id] = 'Tail'
+      else if (Math.abs(c[0] - main.center[0]) > 0.25 * width) names[p.id] = 'Arm'
+    } else if (names[p.parent] === 'Head') {
+      if (c[1] > par.center[1] + 0.2 * (par.max[1] - par.min[1])) names[p.id] = 'Ear'
+      else if (c[2] > par.center[2]) names[p.id] = 'Snout'
+    }
+  }
+  return names
+}
+
+function depthOf(parts: PartGrouping['parts'], id: number): number {
+  let d = 0
+  for (let p = parts[id].parent; p >= 0; p = parts[p].parent) d++
+  return d
+}

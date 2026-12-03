@@ -1,6 +1,9 @@
+import { useMemo } from 'react'
 import { ModelViewer } from './ModelViewer'
+import type { Pieces } from './usePieces'
 import { UP_AXES, type Placement, type UpAxis } from '../lib/meshPrep'
-import type { Gauge, PatternResult } from '../lib/pieces'
+import type { PartsPattern } from '../lib/partPattern'
+import type { Gauge } from '../lib/pieces'
 import type { MeshData } from '../lib/slice'
 
 interface Props {
@@ -11,7 +14,8 @@ interface Props {
   onGauge: (g: Gauge) => void
   tidy: boolean
   onTidy: (t: boolean) => void
-  pattern: PatternResult | null
+  pattern: PartsPattern | null
+  pieces: Pieces
 }
 
 const AXIS_LABEL: Record<UpAxis, string> = {
@@ -23,18 +27,45 @@ const AXIS_LABEL: Record<UpAxis, string> = {
   '-Z': 'back (−Z)',
 }
 
-/** Stand the model up the right way, choose its size and the stitch size. */
-export function ReviewStage({ mesh, placement, onPlacement, gauge, onGauge, tidy, onTidy, pattern }: Props) {
+/** One color per piece; the main body is always the first. */
+export const PIECE_COLORS = ['#e8a0b4', '#6fa8dc', '#93c47d', '#f6b26b', '#b4a7d6', '#76d7c4', '#e06666', '#ffd966', '#a2c4c9', '#d5a6bd', '#8e7cc3', '#c27ba0']
+const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+
+/** Stand the model up, choose its size and the stitch size, and check the pieces. */
+export function ReviewStage({ mesh, placement, onPlacement, gauge, onGauge, tidy, onTidy, pattern, pieces }: Props) {
+  const { grouping, selected } = pieces
+  // Color every triangle by its piece. With a piece selected, the others fade.
+  const faceColors = useMemo(() => {
+    if (!grouping) return null
+    const selectedPart = selected === null ? -1 : selected + 1
+    const colors = grouping.parts.map((p) => {
+      const c = rgb(PIECE_COLORS[p.id % PIECE_COLORS.length])
+      return selectedPart >= 0 && p.id !== selectedPart ? c.map((x) => 0.55 * x + 0.4) : c
+    })
+    const out = new Float32Array(grouping.faceParts.length * 3)
+    grouping.faceParts.forEach((p, t) => out.set(colors[p], t * 3))
+    return out
+  }, [grouping, selected])
+
   if (!mesh) return <p className="placeholder">Make or load a 3D model in step 2 first.</p>
   const set = (p: Partial<Placement>) => onPlacement({ ...placement, ...p })
   const num = (v: string, fallback: number) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : fallback)
   const rounds = pattern?.pieces.reduce((n, p) => n + p.counts.length, 0) ?? 0
 
+  const clickFace = (face: number, corners: [number, number, number]) => {
+    if (!grouping) return
+    const part = grouping.faceParts[face]
+    if (part === 0) pieces.addAt(corners[0])
+    else pieces.select(part - 1 === selected ? null : part - 1)
+  }
+  const nameOf = (part: number) => pattern?.partNames[part] ?? (part === 0 ? 'Body' : 'Piece')
+  const selectedPart = selected === null ? null : selected + 1
+
   return (
     <div className="stage review">
       <section className="controls">
         <h2>Stand it up</h2>
-        <p className="muted">The pattern is worked in rounds from bottom to top, so the model must stand upright on the grid.</p>
+        <p className="muted">The body is worked from the bottom up, so the model must stand upright on the grid.</p>
         <label className="row">
           Which way is up?
           <select value={placement.up} onChange={(e) => set({ up: e.target.value as UpAxis })}>
@@ -49,6 +80,39 @@ export function ReviewStage({ mesh, placement, onPlacement, gauge, onGauge, tidy
           Tilt left/right: {placement.tiltZ}°
           <input type="range" min={-45} max={45} value={placement.tiltZ} onChange={(e) => set({ tiltZ: Number(e.target.value) })} />
         </label>
+
+        <h2>Pieces</h2>
+        {pieces.finding ? (
+          <p className="progress">Finding the pieces…</p>
+        ) : grouping && (
+          <>
+            <p className="hint">
+              Each color is a piece you crochet separately and sew on. They're cut where the shape creases in (the base
+              of an ear, a neck). <strong>Click the body</strong> to make the part you clicked its own piece.{' '}
+              <strong>Click a piece</strong> to change it.
+            </p>
+            <ul className="piece-list">
+              {grouping.parts.filter((p) => p.area > 0).map((p) => (
+                <li key={p.id} className={p.id === selectedPart ? 'selected' : ''}>
+                  <button className="piece-pick" onClick={() => pieces.select(p.id === 0 || p.id === selectedPart ? null : p.id - 1)}>
+                    <span className="swatch" style={{ background: PIECE_COLORS[p.id % PIECE_COLORS.length] }} />
+                    {nameOf(p.id)}
+                    {p.id > 0 && <span className="muted small"> on the {nameOf(p.parent).toLowerCase()}</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {selectedPart !== null && (
+              <div className="piece-actions">
+                <button onClick={() => pieces.resize(-1)} title="Cut at the next crease nearer the tip">Smaller</button>
+                <button onClick={() => pieces.resize(1)} title="Cut at the next crease farther out">Bigger</button>
+                <button onClick={pieces.remove}>Join back on</button>
+              </div>
+            )}
+            {pieces.message && <p className="hint">{pieces.message}</p>}
+            {!pieces.isSuggested && <button className="small" onClick={pieces.reset}>Use the suggested pieces again</button>}
+          </>
+        )}
 
         <h2>Size</h2>
         <label className="row">
@@ -74,13 +138,12 @@ export function ReviewStage({ mesh, placement, onPlacement, gauge, onGauge, tidy
 
         {pattern && (
           <p>
-            <strong>{pattern.pieces.length}</strong> piece{pattern.pieces.length === 1 ? '' : 's'}, <strong>{rounds}</strong> rounds in total.
-            {pattern.maxLoops > 1 && <> The model splits into {pattern.maxLoops} parts at some heights, so it is made of several pieces.</>}
+            <strong>{pattern.pieces.length}</strong> piece{pattern.pieces.length === 1 ? '' : 's'} to crochet, <strong>{rounds}</strong> rounds in total.
           </p>
         )}
       </section>
       <section className="view">
-        <ModelViewer mesh={mesh} floor />
+        <ModelViewer mesh={mesh} floor faceColors={faceColors} onFaceClick={clickFace} />
       </section>
     </div>
   )

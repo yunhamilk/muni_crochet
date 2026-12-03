@@ -28,6 +28,8 @@ export interface PatternPiece {
   name: string
   counts: number[]
   note?: string
+  /** Left open at the end to stuff and sew on (no closing decreases). */
+  open?: boolean
 }
 
 export interface PatternResult {

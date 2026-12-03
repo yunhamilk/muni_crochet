@@ -4,7 +4,9 @@ import { ModelStage, type Model } from './stages/ModelStage'
 import { ReviewStage } from './stages/ReviewStage'
 import { PatternStage } from './stages/PatternStage'
 import { DEFAULT_PLACEMENT, placeMesh, type Placement } from './lib/meshPrep'
-import { DEFAULT_GAUGE, patternFromMesh, type Gauge } from './lib/pieces'
+import { DEFAULT_GAUGE, type Gauge } from './lib/pieces'
+import { patternFromParts } from './lib/partPattern'
+import { usePieces } from './stages/usePieces'
 
 const STAGES = ['Scan', '3D Model', 'Review', 'Pattern', 'Follow Along'] as const
 type Stage = (typeof STAGES)[number]
@@ -20,10 +22,18 @@ export default function App() {
   const [gauge, setGauge] = useState<Gauge>(DEFAULT_GAUGE)
   const [tidy, setTidy] = useState(true)
 
-  // The model stood up and sized in cm, then cut into rounds and pieces.
-  const placed = useMemo(() => (model ? placeMesh(model.mesh, placement) : null), [model, placement])
-  const pattern = useMemo(() => (placed ? patternFromMesh(placed, gauge, tidy) : null), [placed, gauge, tidy])
-  const pieces = pattern?.pieces ?? []
+  // The pieces to crochet (found automatically, then adjusted by the user).
+  const pieces = usePieces(model?.mesh ?? null)
+  // The model stood up and sized in cm. Once the pieces are found, this is the
+  // lighter copy they were found on (same shape, far fewer triangles).
+  const shown = pieces.partModel?.mesh ?? model?.mesh ?? null
+  const placed = useMemo(() => (shown ? placeMesh(shown, placement) : null), [shown, placement])
+  // Each piece cut into rounds.
+  const pattern = useMemo(
+    () => (placed && pieces.partModel && pieces.grouping ? patternFromParts(placed, pieces.grouping, gauge, tidy) : null),
+    [placed, pieces.partModel, pieces.grouping, gauge, tidy],
+  )
+  const patternPieces = pattern?.pieces ?? []
 
   return (
     <div className="app">
@@ -48,7 +58,7 @@ export default function App() {
         )}
         {stage === 'Review' && (
           <ReviewStage mesh={placed} placement={placement} onPlacement={setPlacement}
-            gauge={gauge} onGauge={setGauge} tidy={tidy} onTidy={setTidy} pattern={pattern} />
+            gauge={gauge} onGauge={setGauge} tidy={tidy} onTidy={setTidy} pattern={pattern} pieces={pieces} />
         )}
         {stage === 'Pattern' && (
           <div className="pattern-wrap">
@@ -57,12 +67,13 @@ export default function App() {
                 {pattern.warnings.map((w) => <p key={w}>⚠️ {w}</p>)}
               </div>
             )}
-            {pattern && pieces.length > 0 && (
+            {pieces.finding && <p className="placeholder">Finding the pieces…</p>}
+            {pattern && patternPieces.length > 0 && (
               <p className="muted pattern-summary">
                 {placement.heightCm} cm tall · stitch {gauge.stitchWidth} × {gauge.rowHeight} cm · single crochet in continuous rounds
               </p>
             )}
-            <PatternStage pieces={pieces} />
+            {!pieces.finding && <PatternStage pieces={patternPieces} />}
           </div>
         )}
         {stage === 'Follow Along' && <p className="placeholder">{stage}: coming soon</p>}
