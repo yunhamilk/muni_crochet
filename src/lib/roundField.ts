@@ -9,14 +9,22 @@
 // strand going round once. Measuring added up both loops, while the 3D view
 // could only put the stitches on one of them, so the other was left as a hole.
 //
-// The fix: think of heat flowing in at the magic ring and out at the far end
-// (the open edge of a piece that's sewn on, or the last point of a closed
-// one). Once it settles, the temperature has no hot or cold spots in the
-// middle, only at the two ends (a "harmonic" field). So every temperature
-// is one single loop round the piece. Then the temperatures are renamed to
-// distances along the fabric, so rounds still sit one row height apart.
+// The fix: walking distance is kept wherever it works (from the magic ring
+// out to just before the first round that would split, and, on a closed
+// piece, the same from the far end), since it makes true circles. In
+// between, think of heat flowing in from the first of those circles and out
+// at the other (or the open edge of a piece that's sewn on). Once it
+// settles, the temperature has no hot or cold spots in the middle, only at
+// the two ends (a "harmonic" field), so every temperature is one single loop
+// round the piece. The temperatures are then renamed to distances along the
+// fabric, so rounds still sit one row height apart.
+//
+// (Why not heat flowing from the magic ring itself? Heat from one point to
+// another spreads in circles pushed away from the far end, the way field
+// lines bunch between two charges, so every round came out lopsided:
+// a centimeter from the magic ring on one side, two on the other.)
 
-import { nearestFraction, pointAt, type Ring } from './chart'
+import { fakeAt, nearestFraction, pointAt, type Ring } from './chart'
 import { geodesic, type Topology } from './geodesic'
 
 /** Bins used to turn temperatures into distances. */
@@ -27,13 +35,37 @@ const BINS = 256
  * go: 0 at `start` (the magic ring), growing to the piece's length at `end`,
  * and with every level one single loop. Unreachable points get Infinity.
  * `walk` is the walking distance from `start`, if already worked out.
+ * Points from `real` on are the filled-in holes where other pieces are sewn
+ * on: not real fabric, so they don't count when looking for splits.
  */
-export function roundField(topo: Topology, start: number, end: number[], walk?: Float64Array): Float64Array {
+export function roundField(topo: Topology, start: number, end: number[], walk?: Float64Array, real = topo.vertexCount): Float64Array {
   const n = topo.vertexCount
   const d = walk ?? geodesic(topo, [start])
   const ends = end.filter((v) => v !== start && Number.isFinite(d[v]))
   if (ends.length === 0) return d
-  const u = harmonic(topo, [start], ends, d)
+  // Walking distance works until a round would split. If none ever does, use it all the way.
+  let maxD = 0
+  for (const x of d) if (Number.isFinite(x)) maxD = Math.max(maxD, x)
+  const R = safeRadius(topo, d, maxD, real)
+  if (R >= maxD) return d
+  const zero: number[] = []
+  for (let v = 0; v < n; v++) if (d[v] <= R) zero.push(v)
+  // A closed piece ends at a point: walking distance from there too, as far as it works
+  // (and not into the circles round the magic ring).
+  let dEnd: Float64Array | null = null
+  let Re = 0
+  let one = ends
+  if (ends.length === 1) {
+    dEnd = geodesic(topo, ends)
+    let maxE = 0
+    for (const x of dEnd) if (Number.isFinite(x)) maxE = Math.max(maxE, x)
+    Re = safeRadius(topo, dEnd, maxE, real)
+    for (const v of zero) Re = Math.min(Re, 0.9 * dEnd[v])
+    one = []
+    for (let v = 0; v < n; v++) if (dEnd[v] <= Re) one.push(v)
+    if (one.length === 0) one = ends
+  }
+  const u = harmonic(topo, zero, one, d)
 
   // How far apart neighboring temperatures are on the fabric. Inside each
   // triangle the temperature changes at a steady rate (its slope), so two
@@ -78,19 +110,101 @@ export function roundField(topo: Topology, start: number, end: number[], walk?: 
     gs.push(gs[gs.length - 1] + Math.max(width, 1e-12))
   }
 
+  // Walking distance near the magic ring, then the renamed temperatures, then
+  // (closed pieces) walking distance back from the far end.
+  const G = gs[gs.length - 1]
   const out = new Float64Array(n)
   for (let v = 0; v < n; v++) {
     if (!Number.isFinite(d[v])) {
       out[v] = Infinity
       continue
     }
+    if (d[v] <= R) {
+      out[v] = d[v]
+      continue
+    }
+    if (dEnd && dEnd[v] <= Re) {
+      out[v] = R + G + (Re - dEnd[v])
+      continue
+    }
     const x = u[v]
     let i = 1
     while (i < us.length - 1 && us[i] < x) i++
     const f = us[i] > us[i - 1] ? (x - us[i - 1]) / (us[i] - us[i - 1]) : 0
-    out[v] = gs[i - 1] + Math.max(0, Math.min(1, f)) * (gs[i] - gs[i - 1])
+    out[v] = R + gs[i - 1] + Math.max(0, Math.min(1, f)) * (gs[i] - gs[i - 1])
   }
   return out
+}
+
+/** Levels checked when looking for the first split. */
+const SPLIT_STEPS = 150
+/** A loop shorter than this share of its level's whole length is a speck, not a split. */
+const SPECK = 0.05
+
+/**
+ * How far `d` can go from its source before the points at one distance
+ * would form more than one loop (just short of the first split), or `max`
+ * if it never splits. Points from `real` on are ignored (see roundField).
+ */
+export function safeRadius(topo: Topology, d: ArrayLike<number>, max: number, real = topo.vertexCount): number {
+  const step = max / SPLIT_STEPS
+  for (let k = 1; k < SPLIT_STEPS; k++) {
+    if (loopsAt(topo, d, k * step, real) > 1) return Math.max(0, (k - 1) * step)
+  }
+  return max
+}
+
+/**
+ * How many separate loops (not counting specks) the points where `d` =
+ * `level` make, on the real fabric (triangles touching points from `real`
+ * on, the filled-in holes, are left out).
+ */
+export function loopsAt(topo: Topology, d: ArrayLike<number>, level: number, real = topo.vertexCount): number {
+  const { index, positions: p, vertexCount: n } = topo
+  const parent = new Map<number, number>()
+  const length = new Map<number, number>()
+  const find = (x: number): number => {
+    let r = x
+    while (parent.get(r)! !== r) r = parent.get(r)!
+    while (parent.get(x)! !== r) {
+      const nx = parent.get(x)!
+      parent.set(x, r)
+      x = nx
+    }
+    return r
+  }
+  let total = 0
+  for (let t = 0; t < index.length; t += 3) {
+    if (index[t] >= real || index[t + 1] >= real || index[t + 2] >= real) continue
+    const keys: number[] = []
+    const pts: number[][] = []
+    for (let k = 0; k < 3; k++) {
+      const a = index[t + k], b = index[t + ((k + 1) % 3)]
+      const da = d[a], db = d[b]
+      if (!Number.isFinite(da) || !Number.isFinite(db)) continue
+      if ((da <= level && db > level) || (db <= level && da > level)) {
+        keys.push(a < b ? a * n + b : b * n + a)
+        const f = (level - da) / (db - da)
+        pts.push([0, 1, 2].map((j) => p[a * 3 + j] + f * (p[b * 3 + j] - p[a * 3 + j])))
+      }
+    }
+    if (keys.length !== 2) continue
+    const len = Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1], pts[0][2] - pts[1][2])
+    total += len
+    for (const k of keys) if (!parent.has(k)) {
+      parent.set(k, k)
+      length.set(k, 0)
+    }
+    const a = find(keys[0]), b = find(keys[1])
+    if (a !== b) {
+      parent.set(a, b)
+      length.set(b, length.get(b)! + length.get(a)!)
+    }
+    length.set(b, length.get(b)! + len)
+  }
+  let loops = 0
+  for (const [k, v] of parent) if (v === k && length.get(k)! >= SPECK * total) loops++
+  return loops
 }
 
 /**
@@ -258,20 +372,38 @@ export function roundLevels(total: number, rowHeight: number, stitchWidth: numbe
   return levels
 }
 
-/** The smallest gap from `next` back to `prev`, measured every stitch and smoothed over a few. */
+/** How close `next` comes to `prev` along most of it: gaps measured every stitch, smoothed over a few. */
 function tightestGap(prev: Ring, next: Ring, stitchWidth: number): number {
-  const m = Math.max(12, Math.round(next.length / stitchWidth))
+  let m = Math.max(12, Math.round(next.length / stitchWidth))
   const dist = { d: 0 }
   const gaps: number[] = []
   for (let i = 0; i < m; i++) {
-    nearestFraction(prev, pointAt(next, (i + 0.5) / m), dist)
-    gaps.push(dist.d)
+    const u = (i + 0.5) / m
+    nearestFraction(prev, pointAt(next, u), dist)
+    // Over a filled-in hole (where a piece is sewn on) it's not real fabric: leave it out.
+    gaps.push(fakeAt(next, u) || dist.d === 0 ? NaN : dist.d)
   }
-  let tight = Infinity
+  const smoothed: number[] = []
   for (let i = 0; i < m; i++) {
+    if (Number.isNaN(gaps[i])) continue
     let s = 0
-    for (let k = -GAP_SMOOTH; k <= GAP_SMOOTH; k++) s += gaps[(((i + k) % m) + m) % m]
-    tight = Math.min(tight, s / (2 * GAP_SMOOTH + 1))
+    let c = 0
+    for (let k = -GAP_SMOOTH; k <= GAP_SMOOTH; k++) {
+      const g = gaps[(((i + k) % m) + m) % m]
+      if (Number.isNaN(g)) continue
+      s += g
+      c++
+    }
+    smoothed.push(s / c)
   }
-  return tight
+  if (smoothed.length === 0) return NaN
+  m = smoothed.length
+  // Not the very tightest spot: a pinch (at the edge of a hole where a piece
+  // is sewn on) would set the spacing for the whole round. The tight end of
+  // the ring as a whole.
+  smoothed.sort((a, b) => a - b)
+  return smoothed[Math.floor(TIGHT_SHARE * (m - 1))]
 }
+
+/** The share of the ring allowed to be tighter than one sc row (a little gathering there is fine). */
+const TIGHT_SHARE = 0.15

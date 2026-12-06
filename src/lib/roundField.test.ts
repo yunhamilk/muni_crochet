@@ -102,4 +102,28 @@ describe('where the rounds go', () => {
     expect(fromRings / area).toBeGreaterThan(0.95)
     expect(fromRings / area).toBeLessThan(1.05)
   })
+
+  it('near the magic ring the rounds are true circles, not pushed off-center', () => {
+    const mesh = blobMesh([
+      [0.5, 0.35, 0.5, 0.2],
+      [0.5, 0.68, 0.52, 0.14],
+      [0.5, 0.52, 0.3, 0.09],
+    ])
+    const topo = buildTopology(mesh)
+    const { start, far, walk } = ends(topo)
+    const f = roundField(topo, start, [far], walk)
+    // For the first quarter of the way (well before anything could split), it's plain walking distance.
+    let max = 0
+    for (const x of walk) max = Math.max(max, x)
+    for (let v = 0; v < walk.length; v++) if (walk[v] < 0.25 * max) expect(f[v]).toBeCloseTo(walk[v], 9)
+  })
+
+  it('a shape that never splits is walking distance all the way', () => {
+    const R = 3
+    const topo = buildTopology(weld({ positions: Array.from(new SphereGeometry(R, 48, 32).toNonIndexed().attributes.position.array) }))
+    const { start, far, walk } = ends(topo)
+    const f = roundField(topo, start, [far], walk)
+    for (let v = 0; v < walk.length; v++) expect(f[v]).toBe(walk[v])
+  })
 })
+

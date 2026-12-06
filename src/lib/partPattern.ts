@@ -252,7 +252,12 @@ function pieceShape(placed: MeshData, faceParts: Int32Array, part: number, paren
 
 /**
  * Where the magic ring goes: for a piece sewn onto another, the point
- * farthest from where it's sewn on; for the body, its lowest point.
+ * farthest from where it's sewn on; for the body, the middle of its bottom.
+ *
+ * (Not simply its lowest point: on a sitting toy that's somewhere on the edge
+ * of the seat, and every round comes out lopsided, needing taller stitches
+ * on one side all the way up.) The middle of the bottom is the point on the
+ * underside right below the middle of the piece.
  */
 function magicRingPoint(topo: Topology, openEdge: number[], realPoints: number): number {
   const p = topo.positions
@@ -260,11 +265,63 @@ function magicRingPoint(topo: Topology, openEdge: number[], realPoints: number):
   if (openEdge.length > 0) {
     const fromEdge = geodesic(topo, openEdge)
     for (let v = 0; v < realPoints; v++) if (Number.isFinite(fromEdge[v]) && fromEdge[v] > fromEdge[start]) start = v
-  } else {
-    for (let v = 0; v < realPoints; v++) if (p[v * 3 + 1] < p[start * 3 + 1]) start = v
+    return start
+  }
+  let minY = Infinity, maxY = -Infinity
+  const c = [0, 0]
+  for (let v = 0; v < realPoints; v++) {
+    minY = Math.min(minY, p[v * 3 + 1])
+    maxY = Math.max(maxY, p[v * 3 + 1])
+    c[0] += p[v * 3] / realPoints
+    c[1] += p[v * 3 + 2] / realPoints
+  }
+  // Among the points on the underside (the lowest part of the piece), the one nearest straight below the middle.
+  const band = minY + BOTTOM_BAND * (maxY - minY)
+  let best = Infinity
+  for (let v = 0; v < realPoints; v++) {
+    if (p[v * 3 + 1] > band) continue
+    const d = (p[v * 3] - c[0]) ** 2 + (p[v * 3 + 2] - c[1]) ** 2
+    // A little preference for lower points, so it's on the bottom rather than up inside a dip.
+    const score = d + (p[v * 3 + 1] - minY) ** 2
+    if (score < best) {
+      best = score
+      start = v
+    }
   }
   return start
 }
+
+/**
+ * Where a closed piece's rounds close up: the middle of its top (the point on
+ * the top side right above the middle of the piece), like the magic ring at
+ * the bottom. Rounds then go straight up instead of leaning toward whatever
+ * sticks out farthest.
+ */
+function topMiddle(p: ArrayLike<number>, realPoints: number, start: number): number {
+  let minY = Infinity, maxY = -Infinity
+  const c = [0, 0]
+  for (let v = 0; v < realPoints; v++) {
+    minY = Math.min(minY, p[v * 3 + 1])
+    maxY = Math.max(maxY, p[v * 3 + 1])
+    c[0] += p[v * 3] / realPoints
+    c[1] += p[v * 3 + 2] / realPoints
+  }
+  const band = maxY - BOTTOM_BAND * (maxY - minY)
+  let best = Infinity
+  let end = start
+  for (let v = 0; v < realPoints; v++) {
+    if (p[v * 3 + 1] < band || v === start) continue
+    const score = (p[v * 3] - c[0]) ** 2 + (p[v * 3 + 2] - c[1]) ** 2 + (maxY - p[v * 3 + 1]) ** 2
+    if (score < best) {
+      best = score
+      end = v
+    }
+  }
+  return end
+}
+
+/** The underside: the lowest this share of the piece's height. */
+const BOTTOM_BAND = 0.15
 
 /**
  * Ring length at every round of a piece, from the magic ring outward.
@@ -298,7 +355,7 @@ function measureRings(shape: PieceShape, rowHeight: number, stitchWidth: number,
   // Where the rounds go: from the magic ring to the open edge (or, for a closed
   // piece, to its farthest point), each round one single loop (see roundField.ts).
   const walk = geodesic(topo, [shape.start])
-  const d = roundField(topo, shape.start, shape.hasOpenEnd ? shape.openEdge : [farthestOf(walk, shape.start)], walk)
+  const d = roundField(topo, shape.start, shape.hasOpenEnd ? shape.openEdge : [topMiddle(mesh.positions, shape.realPoints, shape.start)], walk, shape.realPoints)
   let total = 0
   if (shape.hasOpenEnd) {
     for (const v of shape.openEdge) total += d[v] / shape.openEdge.length // stop at the cut
@@ -308,10 +365,10 @@ function measureRings(shape: PieceShape, rowHeight: number, stitchWidth: number,
   const seam = seamDirection(shape.frame.axis)
   const outward = facesOutward(mesh) ? 1 : -1
   // Spaced so the tightest side gets plain sc; elsewhere stitches get taller.
-  const levels = roundLevels(total, rowHeight, stitchWidth, (L) => traceRings(topo, d, [L], seam, outward)[0])
+  const levels = roundLevels(total, rowHeight, stitchWidth, (L) => traceRings(topo, d, [L], seam, outward, shape.realPoints)[0])
   const lens = levelLengths(topo, d, levels)
   if (!shape.hasOpenEnd) {
-    const rings = traceRings(topo, d, levels, seam, outward)
+    const rings = traceRings(topo, d, levels, seam, outward, shape.realPoints)
     return { lens, rings, holes: holesOn(shape, mesh, d, levels, rings), trueRings: rings.length }
   }
   // Near a slanted open edge the rings bend to follow it and flare out (and
@@ -327,7 +384,7 @@ function measureRings(shape: PieceShape, rowHeight: number, stitchWidth: number,
   // so they can't run off the piece), so Follow Along covers the whole piece.
   // The last ring is the edge itself: keep it a hair inside, where it's a clean loop.
   const ringLevels = levels.map((L) => Math.min(L, total - 0.25 * rowHeight))
-  const rings = traceRings(topo, d, ringLevels, seam, outward)
+  const rings = traceRings(topo, d, ringLevels, seam, outward, shape.realPoints)
   return { lens, rings, holes: holesOn(shape, mesh, d, ringLevels, rings), trueRings: levels.filter((L) => L <= total - 0.25 * rowHeight).length }
 }
 
@@ -351,12 +408,6 @@ function holesOn(shape: PieceShape, mesh: MeshData, d: ArrayLike<number>, levels
   return out
 }
 
-/** The point farthest away, given walking distances `d` from `start`. */
-function farthestOf(d: Float64Array, start: number): number {
-  let far = start
-  for (let v = 0; v < d.length; v++) if (Number.isFinite(d[v]) && d[v] > d[far]) far = v
-  return far
-}
 
 /**
  * Where the rounds start (the seam, where the stitch marker goes): at the

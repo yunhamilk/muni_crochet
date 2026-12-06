@@ -13,7 +13,7 @@
 //    Where even dc isn't enough, short rows over just that stretch (back and
 //    forth, 2 rows each time) add the extra height.
 
-import { nearestFraction, pointAt, stitchesMade, stitchesUsed, type ChartRound, type Op, type Ring, type ShortRows, type Tall } from './chart'
+import { fakeAt, nearestFraction, pointAt, stitchesMade, stitchesUsed, type ChartRound, type Op, type Ring, type ShortRows, type Tall } from './chart'
 
 /** How tall each stitch is, in sc rows. */
 export const TALL_HEIGHT: Record<Tall, number> = { sc: 1, hdc: 1.5, dc: 2 }
@@ -114,9 +114,11 @@ function addHeights(r: ChartRound, prev: Ring | null, ring: Ring | null, rowHeig
   const dist = { d: 0 }
   for (const op of r.ops) {
     const n = op === 'inc' ? 2 : 1
-    const p = pointAt(ring, (made + n / 2) / r.count)
+    const u = (made + n / 2) / r.count
+    const p = pointAt(ring, u)
     nearestFraction(prev, p, dist)
-    want.push(dist.d / rowHeight)
+    // Over a filled-in hole (where a piece is sewn on) the gap means nothing: plain sc.
+    want.push(fakeAt(ring, u) || fakeAt(prev, nearestFraction(prev, p)) ? NaN : dist.d / rowHeight)
     made += n
   }
   const h = smooth(want)
@@ -151,15 +153,18 @@ function addHeights(r: ChartRound, prev: Ring | null, ring: Ring | null, rowHeig
   if (shortRows.length) r.shortRows = shortRows
 }
 
-/** Average with the neighbors (going round). */
+/** Average with the neighbors (going round). Unknown (NaN) ones are left out, and count as one sc row themselves. */
 function smooth(x: number[]): number[] {
   const n = x.length
-  return x.map((_, i) => {
+  return x.map((xi, i) => {
+    if (Number.isNaN(xi)) return 1
     let s = 0
     let c = 0
     for (let k = -SMOOTH; k <= SMOOTH; k++) {
       if (n <= 2 * SMOOTH && k !== 0) continue
-      s += x[(((i + k) % n) + n) % n]
+      const v = x[(((i + k) % n) + n) % n]
+      if (Number.isNaN(v)) continue
+      s += v
       c++
     }
     return s / c

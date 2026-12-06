@@ -31,6 +31,8 @@ export interface Ring {
   /** Total length (for a closed ring, including the way back to the start). */
   length: number
   closed: boolean
+  /** Per point: 1 where the ring runs over a filled-in hole (not real fabric; see traceRings). */
+  fake?: Uint8Array
 }
 
 /**
@@ -75,13 +77,14 @@ export interface ChartRound {
  * The ring at each level of surface distance `d`, starting at the seam. The
  * seam is the point of each ring farthest toward `seamDir` (e.g. the back).
  * `outward` is +1 if the mesh triangles face outward (counterclockwise seen
- * from outside), -1 if they face in. Null where there's no ring.
+ * from outside), -1 if they face in. Null where there's no ring. Points from
+ * `real` on are filled-in holes: the ring's points over them are marked fake.
  */
-export function traceRings(topo: Topology, d: ArrayLike<number>, levels: number[], seamDir: number[], outward = 1): (Ring | null)[] {
+export function traceRings(topo: Topology, d: ArrayLike<number>, levels: number[], seamDir: number[], outward = 1, real = Infinity): (Ring | null)[] {
   const { positions: p, index } = topo
   const n = topo.vertexCount
   // Per level: segments as [fromEdgeKey, toEdgeKey] with their points.
-  const segs: { from: number; to: number; a: number[]; b: number[] }[][] = levels.map(() => [])
+  const segs: Seg[][] = levels.map(() => [])
   const crossing = (L: number, u: number, w: number, du: number, dw: number) => {
     const f = (L - du) / (dw - du)
     return [0, 1, 2].map((j) => p[u * 3 + j] + f * (p[w * 3 + j] - p[u * 3 + j]))
@@ -120,14 +123,24 @@ export function traceRings(topo: Topology, d: ArrayLike<number>, levels: number[
       const mid = [0, 1, 2].map((j) => (A.pt[j] + B.pt[j]) / 2)
       const g = [0, 1, 2].map((j) => far[j] / farN - mid[j])
       if (outward * dot(cross(nrm, t3), g) > 0) [A, B] = [B, A]
-      segs[i].push({ from: A.key, to: B.key, a: A.pt, b: B.pt })
+      segs[i].push({ from: A.key, to: B.key, a: A.pt, b: B.pt, fake: v[0] >= real || v[1] >= real || v[2] >= real })
     }
   }
   return segs.map((s) => (s.length ? chain(s, seamDir) : null))
 }
 
+/** A piece of a ring inside one triangle, between two of its edges. */
+interface Seg {
+  from: number
+  to: number
+  a: number[]
+  b: number[]
+  /** In a filled-in hole. */
+  fake: boolean
+}
+
 /** Join a level's segments into lines, keep the longest, and start it at the seam. */
-function chain(segs: { from: number; to: number; a: number[]; b: number[] }[], seamDir: number[]): Ring | null {
+function chain(segs: Seg[], seamDir: number[]): Ring | null {
   const byFrom = new Map<number, number>()
   const hasIncoming = new Set<number>()
   segs.forEach((s, i) => {
@@ -135,17 +148,20 @@ function chain(segs: { from: number; to: number; a: number[]; b: number[] }[], s
     hasIncoming.add(s.to)
   })
   const used = new Uint8Array(segs.length)
-  let best: { pts: number[][]; closed: boolean; len: number } | null = null
+  // fakes[k]: the stretch of ring from point k to the next is over a filled-in hole.
+  let best: { pts: number[][]; fakes: boolean[]; closed: boolean; len: number } | null = null
   // Unclosed lines first (start where nothing leads in), then closed loops.
   const order = segs.map((_, i) => i).sort((a, b) => Number(hasIncoming.has(segs[a].from)) - Number(hasIncoming.has(segs[b].from)))
   for (const s0 of order) {
     if (used[s0]) continue
     const pts = [segs[s0].a]
+    const fakes: boolean[] = []
     let i = s0
     let closed = false
     for (;;) {
       used[i] = 1
       pts.push(segs[i].b)
+      fakes.push(segs[i].fake)
       const next = byFrom.get(segs[i].to)
       if (next === undefined) break
       if (next === s0) {
@@ -159,10 +175,11 @@ function chain(segs: { from: number; to: number; a: number[]; b: number[] }[], s
     let len = 0
     for (let k = 1; k < pts.length; k++) len += dist(pts[k - 1], pts[k])
     if (closed) len += dist(pts[pts.length - 1], pts[0])
-    if (!best || len > best.len) best = { pts, closed, len }
+    if (!best || len > best.len) best = { pts, fakes, closed, len }
   }
   if (!best || best.pts.length < 3) return null
   let pts = best.pts
+  let fakes = best.fakes
   if (best.closed) {
     // Start at the seam: the point farthest toward seamDir from the ring's middle.
     const c = [0, 0, 0]
@@ -177,11 +194,22 @@ function chain(segs: { from: number; to: number; a: number[]; b: number[] }[], s
       }
     })
     pts = [...pts.slice(s), ...pts.slice(0, s)]
+    fakes = [...fakes.slice(s), ...fakes.slice(0, s)]
   }
   const cum = [0]
   for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + dist(pts[k - 1], pts[k]))
   const length = cum[cum.length - 1] + (best.closed ? dist(pts[pts.length - 1], pts[0]) : 0)
-  return { points: pts.flat(), cum, length, closed: best.closed }
+  const ring: Ring = { points: pts.flat(), cum, length, closed: best.closed }
+  if (fakes.some(Boolean)) ring.fake = Uint8Array.from(pts.map((_, k) => (fakes[k] ? 1 : 0)))
+  return ring
+}
+
+/** Is the ring at fraction `u` over a filled-in hole (not real fabric)? */
+export function fakeAt(r: Ring, u: number): boolean {
+  if (!r.fake) return false
+  const s = (((u % 1) + 1) % 1) * r.length
+  const k = Math.max(0, upperBound(r.cum, s) - 1)
+  return r.fake[Math.min(k, r.fake.length - 1)] === 1
 }
 
 /** The point at fraction `u` (0–1) of the way around a ring. */
