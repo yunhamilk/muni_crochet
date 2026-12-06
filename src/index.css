@@ -88,3 +88,37 @@ button:disabled { opacity: 0.5; cursor: default; }
 .chart-row-bg { fill: transparent; }
 .chart-row:hover .chart-row-bg { fill: rgba(199, 107, 134, 0.15); }
 .chart-label { font-size: 10px; fill: #8a7d76; font-family: system-ui, sans-serif; }
+
+/* Follow Along: instructions on the left, the piece growing in 3D on the right */
+.stage.follow { display: grid; grid-template-columns: 1fr 1fr; gap: 0; padding: 0; flex-wrap: nowrap; }
+.follow-left { padding: 16px 20px; overflow: auto; border-right: 1px solid var(--muted); min-height: 0; }
+.follow-right { display: flex; flex-direction: column; min-height: 0; }
+.follow-right .view { flex: 1 1 auto; min-height: 0; height: auto; background: #fff; }
+.follow-controls { padding: 10px 16px; border-top: 1px solid var(--muted); }
+.follow-controls .row { margin: 6px 0; flex-wrap: wrap; }
+.round-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 4px; }
+.round-num { font-size: 1.4rem; font-weight: 700; }
+.round-line { font-family: ui-monospace, monospace; font-size: 1.15rem; background: white; border: 1px solid var(--muted); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+.follow-left h3 { font-size: 1rem; margin: 16px 0 6px; }
+.step-runs { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.step-runs li { padding: 4px 10px; border-radius: 999px; background: white; border: 1px solid var(--muted); cursor: pointer; }
+.step-runs li.on { background: var(--accent); color: white; border-color: var(--accent); }
+.step-runs li.done { background: #eee8e4; color: #8a7d76; }
+.step-runs li.on .hint { color: #fde; }
+.guide-tabs { display: flex; gap: 6px; margin: 14px 0 8px; flex-wrap: wrap; }
+.guide-tabs button.active { background: var(--accent); color: white; border-color: var(--accent); }
+.guide { background: white; border: 1px solid var(--muted); border-radius: 10px; padding: 10px 14px; }
+.guide h3 { margin: 0 0 2px; }
+.guide svg { width: 100%; max-width: 460px; display: block; margin: 6px auto; background: #fffaf7; border-radius: 8px; }
+.guide-caption { font-weight: 600; min-height: 2.6em; margin: 6px 0; }
+.guide-controls { display: flex; align-items: center; gap: 6px; }
+.guide-steps { padding-left: 1.3em; margin: 10px 0 4px; font-size: 0.9rem; line-height: 1.45; }
+.guide-steps li { cursor: pointer; color: #8a7d76; margin: 2px 0; }
+.guide-steps li.on { color: var(--fg); font-weight: 600; }
+.key { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; }
+.done-key { background: #b3aaa5; opacity: 0.6; }
+.now-key { background: var(--accent); }
+@media (max-width: 860px) {
+  .stage.follow { grid-template-columns: 1fr; overflow: auto; }
+  .follow-right .view { height: 55vh; flex: none; }
+}

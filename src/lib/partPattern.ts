@@ -94,7 +94,7 @@ export function patternFromParts(shapes: PieceShape[], grouping: PartGrouping, g
     ].filter(Boolean).join('; ')
     // The flat chart, and where in each round the incs and decs go.
     const chart = chartRounds(g.counts, g.rings, gauge.stitchWidth, gauge.rowHeight)
-    return { name, counts: g.counts, chart, ...(note ? { note } : {}), ...(g.open ? { open: true } : {}) }
+    return { name, counts: g.counts, chart, rings: g.rings, ...(note ? { note } : {}), ...(g.open ? { open: true } : {}) }
   })
   return { pieces, warnings, maxLoops: parts.length, partNames: names, pieceParts: groups.map((g) => g.parts) }
 }

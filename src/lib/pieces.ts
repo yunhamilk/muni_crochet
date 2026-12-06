@@ -11,7 +11,7 @@
 //    rounds there are flat increase rounds (6, 12, 18...). Spacing by height
 //    alone would skip those and jump straight from 6 to 48 stitches.
 
-import type { ChartRound } from './chart'
+import type { ChartRound, Ring } from './chart'
 import { crossSections, loopInside, loopsOverlap, type Loop } from './crossSection'
 import { meshHeightRange, type MeshData } from './slice'
 import { MAGIC_RING, stitchCountsFromCircumferences } from './stitches'
@@ -33,6 +33,8 @@ export interface PatternPiece {
   open?: boolean
   /** Every round's stitches, from the seam (see chart.ts). */
   chart?: ChartRound[]
+  /** Every round's ring on the 3D piece (null or missing where unknown), for Follow Along. */
+  rings?: (Ring | null)[]
 }
 
 export interface PatternResult {

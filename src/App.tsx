@@ -3,6 +3,7 @@ import { ScanStage } from './stages/ScanStage'
 import { ModelStage, type Model } from './stages/ModelStage'
 import { ReviewStage } from './stages/ReviewStage'
 import { PatternStage } from './stages/PatternStage'
+import { FollowAlongStage } from './stages/FollowAlongStage'
 import { DEFAULT_PLACEMENT, placeMesh, type Placement } from './lib/meshPrep'
 import { DEFAULT_GAUGE, type Gauge } from './lib/pieces'
 import { patternFromParts, pieceShapes } from './lib/partPattern'
@@ -88,7 +89,7 @@ export default function App() {
             {!pieces.finding && <PatternStage pieces={patternPieces} rowHeight={gauge.rowHeight} />}
           </div>
         )}
-        {stage === 'Follow Along' && <p className="placeholder">{stage}: coming soon</p>}
+        {stage === 'Follow Along' && (pieces.finding ? <p className="placeholder">Finding the pieces…</p> : <FollowAlongStage pieces={patternPieces} gauge={gauge} />)}
       </main>
     </div>
   )

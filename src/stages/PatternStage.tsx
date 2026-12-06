@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { chartPattern, type ChartRound } from '../lib/chart'
+import { chartPattern, type ChartRound, type Ring } from '../lib/chart'
 import { formatPattern, formatRound } from '../lib/stitches'
 import { StitchChart } from './StitchChart'
 
@@ -13,6 +13,8 @@ export interface Piece {
   open?: boolean
   /** Every round's stitches from the seam (where the incs and decs go). */
   chart?: ChartRound[]
+  /** Every round's ring on the 3D piece, for Follow Along. */
+  rings?: (Ring | null)[]
 }
 
 export function PatternStage({ pieces, rowHeight }: { pieces: Piece[]; rowHeight: number }) {
