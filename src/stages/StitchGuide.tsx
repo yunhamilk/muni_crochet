@@ -130,7 +130,7 @@ const GUIDES: Record<GuideKind, { title: string; summary: string; frames: Frame[
   },
   short: {
     title: 'Short rows',
-    summary: 'Extra rows over just part of the round, to make that side taller (where even dc is too short).',
+    summary: 'Extra rows over just part of the round, to make that side taller. Only used where even dc is far too short.',
     frames: [
       { caption: '1. When you get to the patch, sc across the stitches it says (here, 4).', short: { from: 1, to: 4, rows: 1, dir: 1 } },
       { caption: '2. Turn your work around. Ch 1 (it doesn\'t count as a stitch).', short: { from: 1, to: 4, rows: 1, dir: -1 } },

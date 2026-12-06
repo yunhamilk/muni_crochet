@@ -19,9 +19,15 @@ import { fakeAt, nearestFraction, pointAt, stitchesMade, stitchesUsed, type Char
 export const TALL_HEIGHT: Record<Tall, number> = { sc: 1, hdc: 1.5, dc: 2 }
 const TALLS: Tall[] = ['sc', 'hdc', 'dc']
 /** Short rows go in pairs (there and back), so you end up going the right way. */
-const PASS_CHOICES = [0, 2, 4]
-/** A short-row patch narrower than this many stitches isn't worth it (taller stitches instead). */
-const MIN_SHORT_ROW_STITCHES = 3
+const PASS_CHOICES = [2, 4]
+/**
+ * Turning back and forth is fiddly, so short rows are a last resort: only
+ * where the rounds are at least this many sc rows apart (a dc would leave
+ * the fabric 1½ rows short). Below that, dc and a little stretch do.
+ */
+const SHORT_ROWS_FROM = 3.5
+/** A short-row patch narrower than this many stitches isn't worth it (dc and a little stretch instead). */
+const MIN_SHORT_ROW_STITCHES = 4
 /** Smooth the measured heights over this many stitches each side (one odd gap shouldn't change the stitch). */
 const SMOOTH = 2
 
@@ -140,12 +146,13 @@ function addHeights(r: ChartRound, prev: Ring | null, ring: Ring | null, rowHeig
     made += n
   }
   const h = smooth(want)
-  // The nearest height you can make: a stitch, plus maybe short rows under it.
+  // The nearest height you can make with one stitch; only where that's far
+  // too short, short rows under it too.
   const passes: number[] = []
   const tall: Tall[] = []
   h.forEach((x, i) => {
     let best: [number, Tall, number] = [0, 'sc', Infinity]
-    for (const p of PASS_CHOICES)
+    for (const p of x >= SHORT_ROWS_FROM ? [0, ...PASS_CHOICES] : [0])
       for (const t of TALLS) {
         const err = Math.abs(p + TALL_HEIGHT[t] - x)
         // Ties go to fewer short rows, then shorter stitches (both listed in that order).

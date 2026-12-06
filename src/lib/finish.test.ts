@@ -91,14 +91,21 @@ describe('stitch heights', () => {
     expect(out[1].text).toMatch(/^dc \d+, hdc \d+, sc \d+, hdc \d+, dc \d+$/)
   })
 
-  it('adds short rows where even dc is not tall enough', () => {
+  it('does not turn (short rows) when dc and a little stretch will do', () => {
     const steep = ring(R, (a) => RH * (2 + 1.2 * Math.cos(a))) // back: 3.2 rows, front: 0.8
+    const out = finishChart(chartRounds([36, 36], [prev, steep], SW, RH), [prev, steep], [], SW, RH)
+    expect(out[1].shortRows).toBeUndefined()
+    expect(out[1].tall![0]).toBe('dc')
+  })
+
+  it('adds short rows only where even dc is far too short', () => {
+    const steep = ring(R, (a) => RH * (2.6 + 2 * Math.cos(a))) // back: 4.6 rows, front: 0.6
     const out = finishChart(chartRounds([36, 36], [prev, steep], SW, RH), [prev, steep], [], SW, RH)
     const sr = out[1].shortRows!
     expect(sr.length).toBeGreaterThan(0)
     for (const s of sr) {
       expect(s.passes % 2).toBe(0)
-      expect(s.to - s.from + 1).toBeGreaterThanOrEqual(3)
+      expect(stitchesUsed(out[1].ops.slice(s.from, s.to + 1))).toBeGreaterThanOrEqual(4)
     }
     expect(out[1].text).toMatch(/\[2 short rows over the next \d+ st\]/)
     // The count doesn't change.
