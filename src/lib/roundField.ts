@@ -16,6 +16,7 @@
 // is one single loop round the piece. Then the temperatures are renamed to
 // distances along the fabric, so rounds still sit one row height apart.
 
+import { nearestFraction, pointAt, type Ring } from './chart'
 import { geodesic, type Topology } from './geodesic'
 
 /** Bins used to turn temperatures into distances. */
@@ -201,7 +202,7 @@ export function harmonic(topo: Topology, zero: number[], one: number[], d: Array
 }
 
 /** How steeply `u` changes across the triangle `v` (the size of its gradient). */
-function gradientSize(p: Float64Array, v: number[], u: number[]): number {
+export function gradientSize(p: ArrayLike<number>, v: number[], u: number[]): number {
   const P = (i: number) => [p[v[i] * 3], p[v[i] * 3 + 1], p[v[i] * 3 + 2]]
   const a = P(0), b = P(1), c = P(2)
   const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
@@ -216,4 +217,61 @@ function gradientSize(p: Float64Array, v: number[], u: number[]): number {
   const gx = (u[1] - u[0]) / l1
   const gy = (u[2] - u[0] - gx * x2) / y2
   return Math.hypot(gx, gy)
+}
+
+/** Rounds never go more than this many row heights apart on average (taller than that needs too much fixing). */
+const MAX_STEP = 3
+/** Smooth the gaps over this many stitches each side (as heights in finish.ts are). */
+const GAP_SMOOTH = 2
+
+/**
+ * The levels of `f` (see roundField) where the rounds go, from the magic ring
+ * to `total`. `ringAt(L)` traces the ring at level L.
+ *
+ * `f` is a distance along the fabric on AVERAGE round each ring, but rings
+ * can be closer together on one side (a belly) than the other (a curved
+ * back). A single crochet is a fixed height, so each round is placed so the
+ * tightest part of the gap to the round before is exactly one row: plain sc
+ * there, taller stitches elsewhere (finish.ts).
+ */
+export function roundLevels(total: number, rowHeight: number, stitchWidth: number, ringAt: (L: number) => Ring | null): number[] {
+  if (!(total > 0)) return [total]
+  let L = Math.min(rowHeight, total)
+  const levels = [L]
+  let prev = ringAt(L)
+  for (let guard = 0; guard < 1000 && L < total; guard++) {
+    let step = rowHeight
+    // Try one row on, see how close the new ring gets to the last one, and move it so that's one row. Twice, to settle.
+    for (let it = 0; it < 2; it++) {
+      if (L + step >= total || !prev) break
+      const next = ringAt(L + step)
+      if (!next) break
+      const tight = tightestGap(prev, next, stitchWidth)
+      if (!(tight > 1e-9)) break
+      step = Math.min(MAX_STEP * rowHeight, Math.max(rowHeight, step * (rowHeight / tight)))
+    }
+    // Close to the end, stop at the end instead of leaving a sliver.
+    L = total - (L + step) < 0.5 * step ? total : L + step
+    levels.push(L)
+    prev = L < total ? ringAt(L) : null
+  }
+  return levels
+}
+
+/** The smallest gap from `next` back to `prev`, measured every stitch and smoothed over a few. */
+function tightestGap(prev: Ring, next: Ring, stitchWidth: number): number {
+  const m = Math.max(12, Math.round(next.length / stitchWidth))
+  const dist = { d: 0 }
+  const gaps: number[] = []
+  for (let i = 0; i < m; i++) {
+    nearestFraction(prev, pointAt(next, (i + 0.5) / m), dist)
+    gaps.push(dist.d)
+  }
+  let tight = Infinity
+  for (let i = 0; i < m; i++) {
+    let s = 0
+    for (let k = -GAP_SMOOTH; k <= GAP_SMOOTH; k++) s += gaps[(((i + k) % m) + m) % m]
+    tight = Math.min(tight, s / (2 * GAP_SMOOTH + 1))
+  }
+  return tight
 }

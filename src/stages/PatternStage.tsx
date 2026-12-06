@@ -20,6 +20,9 @@ export interface Piece {
 export function PatternStage({ pieces, rowHeight }: { pieces: Piece[]; rowHeight: number }) {
   if (pieces.length === 0) return <p className="placeholder">Make a 3D model first, then the pattern shows up here.</p>
   const shaped = pieces.some((p) => p.chart?.some((r) => r.shaped))
+  const tall = pieces.some((p) => p.chart?.some((r) => r.tall))
+  const short = pieces.some((p) => p.chart?.some((r) => r.shortRows))
+  const openings = pieces.some((p) => p.chart?.some((r) => r.ops.includes('ch')))
   return (
     <div className="stage pattern">
       <section className="pattern-intro">
@@ -27,6 +30,9 @@ export function PatternStage({ pieces, rowHeight }: { pieces: Piece[]; rowHeight
           Every round starts at the <strong>back</strong> of the piece: keep a stitch marker in the first stitch.
           {shaped && <> Rounds marked <span className="shaped-tag">shaped</span> put their increases or decreases where the piece bulges, so follow them stitch by stitch.</>}
           {' '}Right-handed: work counterclockwise (looking at the outside).
+          {tall && <> Where one side of a piece is longer than the other, rounds use taller stitches there: <strong>hdc</strong> (half double crochet, about 1½ sc tall) and <strong>dc</strong> (double crochet, about 2 sc tall).</>}
+          {short && <> <strong>[2 short rows over the next N st]</strong> means: sc across those N stitches, turn, ch 1, sc back, turn, ch 1; then work the round over them as written.</>}
+          {openings && <> <strong>ch N (skip N)</strong> leaves an opening where another piece is sewn on: chain N and skip that many stitches; next round, work into the chains.</>}
         </p>
       </section>
       {pieces.map((p) => <PieceSection key={p.name} piece={p} rowHeight={rowHeight} />)}
@@ -36,14 +42,16 @@ export function PatternStage({ pieces, rowHeight }: { pieces: Piece[]; rowHeight
 
 function PieceSection({ piece: p, rowHeight }: { piece: Piece; rowHeight: number }) {
   const [showChart, setShowChart] = useState(false)
-  const rounds = p.chart ? chartPattern(p.chart).map((r) => ({ line: formatRound(r), shaped: p.chart![r.from - 1].shaped }))
-    : formatPattern(p.counts).map((line) => ({ line, shaped: false }))
+  const rounds = p.chart ? chartPattern(p.chart).map((r) => ({ line: formatRound(r), shaped: p.chart![r.from - 1].shaped, notes: p.chart![r.from - 1].notes ?? [] }))
+    : formatPattern(p.counts).map((line) => ({ line, shaped: false, notes: [] as string[] }))
   return (
     <section>
       <h2>{p.name}{p.note ? ` (${p.note})` : ''}</h2>
       <ol className="rounds">
-        {rounds.map(({ line, shaped }) => (
-          <li key={line}>{line}{shaped && <span className="shaped-tag">shaped</span>}</li>
+        {rounds.map(({ line, shaped, notes }) => (
+          <li key={line}>{line}{shaped && <span className="shaped-tag">shaped</span>}
+            {notes.map((n) => <div key={n} className="round-note-inline">{n}</div>)}
+          </li>
         ))}
       </ol>
       <p className="muted">{p.open ? 'Fasten off, leaving a long tail for sewing. Stuff, then sew on.' : 'Stuff firmly, close the last stitches and fasten off.'}</p>

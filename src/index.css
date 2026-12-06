@@ -122,3 +122,9 @@ button:disabled { opacity: 0.5; cursor: default; }
   .stage.follow { grid-template-columns: 1fr; overflow: auto; }
   .follow-right .view { height: 55vh; flex: none; }
 }
+.step-runs li.tall { border-color: #c9a2e0; }
+.step-runs li.chain { border-style: dashed; border-color: #c2571a; }
+.step-runs li.short { border-color: #2f8a57; background: #eef7f1; }
+.step-runs li.on.short, .step-runs li.on.chain, .step-runs li.on.tall { background: var(--accent); }
+.round-note { margin: 6px 0; padding: 8px 10px; background: #fff4e5; border: 1px solid #f0c890; border-radius: 8px; font-size: 0.95rem; }
+.round-note-inline { font-family: system-ui, sans-serif; font-size: 0.85rem; color: #8a5a1a; margin: 0 0 4px 1.5em; }

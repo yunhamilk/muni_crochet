@@ -33,8 +33,21 @@ export interface Ring {
   closed: boolean
 }
 
-/** What to do in one stitch (or two, for a dec) of the previous round. */
-export type Op = 'sc' | 'inc' | 'dec'
+/**
+ * What to do in one stitch (or two, for a dec) of the previous round.
+ * 'ch' = chain 1 and skip that stitch (to leave an opening; see finish.ts).
+ */
+export type Op = 'sc' | 'inc' | 'dec' | 'ch'
+
+/** How tall a stitch is: single, half double or double crochet (see finish.ts). */
+export type Tall = 'sc' | 'hdc' | 'dc'
+
+/** Short rows: `passes` extra rows worked back and forth over ops `from`..`to` before working them. */
+export interface ShortRows {
+  from: number
+  to: number
+  passes: number
+}
 
 export interface ChartRound {
   /** Stitches at the end of the round. */
@@ -47,6 +60,12 @@ export interface ChartRound {
   text: string
   /** Ring length, cm (how wide this row is in the flat chart). */
   length: number
+  /** Each op's stitch height (missing = all sc). */
+  tall?: Tall[]
+  /** Short-row patches in this round. */
+  shortRows?: ShortRows[]
+  /** Things to tell the crocheter about this round (openings...). */
+  notes?: string[]
 }
 
 // ---------------------------------------------------------------------------

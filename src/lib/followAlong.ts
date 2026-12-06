@@ -7,7 +7,8 @@
 // pattern with no model at all) get a circle of the right size, one round
 // further on from the round before.
 
-import { nearestFraction, pointAt, type ChartRound, type Op, type Ring } from './chart'
+import { nearestFraction, pointAt, type ChartRound, type Op, type Ring, type Tall } from './chart'
+import { opLabel, TALL_HEIGHT } from './finish'
 
 export type Vec3 = [number, number, number]
 
@@ -22,15 +23,22 @@ export interface Stitch {
   growth: Vec3
   /** Room each stitch has along its ring (ring length ÷ stitches). */
   width: number
-  /** The stitch(es) of the round before it was worked into (2 for a dec; none in round 1). */
+  /** The stitch(es) it was worked into (2 for a dec; none in round 1 or for a chain over an opening). */
   parents: number[]
+  /** How tall, in sc rows (1 = sc, 1.5 = hdc, 2 = dc). */
+  height: number
+  /** Made in a short row (extra rows over part of the round). */
+  shortRow?: boolean
 }
 
-/** One thing to do in a round ("sc", "inc", "dec") and the stitches it makes. */
+/** One thing to do in a round ("sc", "hdc inc", "ch"...) and the stitches it makes. */
 export interface Step {
   op: Op
+  tall: Tall
   /** Indexes into the piece's stitch list. */
   made: number[]
+  /** A stitch of a short row: which pass (0 = first) of how many. */
+  shortRow?: { pass: number; passes: number }
 }
 
 export interface Layout {
@@ -75,25 +83,55 @@ export function layoutStitches(chart: ChartRound[], rings: (Ring | null)[], stit
       let growth = sub(pos, from)
       growth = sub(growth, scale(tangent, dot(growth, tangent)))
       if (len(growth) < 1e-9) growth = anyPerpendicular(tangent)
-      stitches.push({ round: k, pos, tangent: tangent as Vec3, growth: norm(growth) as Vec3, width: ring.length / r.count, parents: [] })
+      stitches.push({ round: k, pos, tangent: tangent as Vec3, growth: norm(growth) as Vec3, width: ring.length / r.count, parents: [], height: 1 })
     }
-    // Hand out the made stitches to the steps in order: an inc makes 2, sc and dec make 1.
-    // Each step also works into the next 1 (sc, inc) or 2 (dec) stitches of the round before.
+    // Hand out the made stitches to the steps in order: an inc makes 2, the rest make 1.
+    // Each step also works into the next 1 (sc, inc, ch) or 2 (dec) stitches of
+    // the round before; a chain is NOT joined to them (that leaves the opening).
+    // Short rows go back and forth over some stitches first: their stitches
+    // are extra ones, added after the round's own.
     let next = first
     let into = k > 0 ? roundStart[k - 1] : 0
     const prevEnd = first - 1
-    rounds.push(r.ops.map((op) => {
+    const tall = r.tall ?? r.ops.map((): Tall => 'sc')
+    const blocks = new Map((r.shortRows ?? []).map((b) => [b.from, b]))
+    // Stitch of the round before → the top short-row stitch over it (what the round's own stitch goes into).
+    const over = new Map<number, number>()
+    const steps: Step[] = []
+    r.ops.forEach((op, i) => {
+      const block = blocks.get(i)
+      if (block && k > 0) {
+        const under: number[] = []
+        let q = into
+        for (let o = block.from; o <= block.to; o++) for (let c = 0; c < (r.ops[o] === 'dec' ? 2 : 1); c++) under.push(Math.min(q++, prevEnd))
+        for (let pass = 0; pass < block.passes; pass++) {
+          const order = pass % 2 === 0 ? under : [...under].reverse()
+          for (const p of order) {
+            const below = over.get(p) ?? p
+            const at = stitches[p].pos
+            const top = pointAt(ring, nearestFraction(ring, at))
+            const t = (pass + 1) / (block.passes + 1)
+            const pos = [0, 1, 2].map((j) => at[j] + t * (top[j] - at[j])) as Vec3
+            const idx = stitches.length
+            stitches.push({ ...stitches[p], round: k, pos, parents: [below], height: 1, shortRow: true, tangent: (pass % 2 === 0 ? stitches[p].tangent : scale(stitches[p].tangent, -1)) as Vec3 })
+            over.set(p, idx)
+            steps.push({ op: 'sc', tall: 'sc', made: [idx], shortRow: { pass, passes: block.passes } })
+          }
+        }
+      }
       const n = op === 'inc' ? 2 : 1
-      const made = Array.from({ length: n }, (_, i) => Math.min(first + r.count - 1, next + i))
+      const made = Array.from({ length: n }, (_, c) => Math.min(first + r.count - 1, next + c))
       next += n
+      for (const m of made) stitches[m].height = TALL_HEIGHT[tall[i]]
       if (k > 0) {
-        const used = op === 'dec' ? [into, into + 1] : [into]
+        const used = (op === 'dec' ? [into, into + 1] : [into]).map((x) => Math.min(x, prevEnd))
         into += used.length
-        const parents = used.map((x) => Math.min(x, prevEnd))
+        const parents = op === 'ch' ? [] : used.map((x) => over.get(x) ?? x)
         for (const m of made) stitches[m].parents = parents
       }
-      return { op, made }
-    }))
+      steps.push({ op, tall: tall[i], made })
+    })
+    rounds.push(steps)
   })
   roundStart.push(stitches.length)
   const min = [Infinity, Infinity, Infinity]
@@ -199,25 +237,29 @@ export function ringAxis(r: Ring): number[] {
   return len(a) > 1e-12 ? norm(a) : [0, 1, 0]
 }
 
-/** Plain words for one step, e.g. "inc" → "2 sc in the next stitch". */
-export const OP_WORDS: Record<Op, string> = {
-  sc: '1 sc in the next stitch',
-  inc: '2 sc in the same stitch (increase)',
-  dec: 'sc the next 2 stitches together (decrease)',
+/** One run of the same step, e.g. "sc ×3", "hdc inc", "short row 1 over 8 st". */
+export interface Run {
+  /** What it's called: "sc", "hdc inc", "ch"... ("sc" in a short row). */
+  label: string
+  op: Op
+  tall: Tall
+  count: number
+  /** Step indexes (inclusive) into the round's steps. */
+  first: number
+  last: number
+  shortRow?: { pass: number; passes: number }
 }
 
-/**
- * A round's steps grouped into runs, for reading out: "sc 3", "inc", "sc 3", "inc"...
- * `first` and `last` are step indexes (inclusive) into the round's steps.
- */
-export function stepRuns(steps: Step[]): { op: Op; count: number; first: number; last: number }[] {
-  const runs: { op: Op; count: number; first: number; last: number }[] = []
+/** A round's steps grouped into runs, for reading out: "sc 3", "inc", "hdc 4", "ch 6"... */
+export function stepRuns(steps: Step[]): Run[] {
+  const runs: Run[] = []
+  const key = (s: Step) => (s.shortRow ? `short ${s.shortRow.pass}` : opLabel(s.op, s.tall))
   steps.forEach((s, i) => {
     const last = runs[runs.length - 1]
-    if (last && last.op === s.op) {
+    if (last && key(steps[last.last]) === key(s)) {
       last.count++
       last.last = i
-    } else runs.push({ op: s.op, count: 1, first: i, last: i })
+    } else runs.push({ label: opLabel(s.op, s.tall), op: s.op, tall: s.tall, count: 1, first: i, last: i, ...(s.shortRow ? { shortRow: s.shortRow } : {}) })
   })
   return runs
 }
@@ -261,8 +303,13 @@ export function stuff(layout: Layout, amount: number, rowHeight: number, open = 
   const tie = (a: number, b: number) => ties.push([a, b, len(sub(at(a), at(b)))])
   for (let k = 0; k < rounds; k++) {
     const a = roundStart[k], b = roundStart[k + 1]
+    // The round's own stitches are tied in a loop; short-row stitches only to
+    // their neighbors in the same short row (and below).
+    const own: number[] = []
+    for (let i = a; i < b; i++) if (!stitches[i].shortRow) own.push(i)
+    if (own.length > 1) own.forEach((i, j) => tie(i, own[(j + 1) % own.length]))
     for (let i = a; i < b; i++) {
-      if (b - a > 1) tie(i, i + 1 < b ? i + 1 : a)
+      if (stitches[i].shortRow && i + 1 < b && stitches[i + 1].shortRow) tie(i, i + 1)
       for (const p of stitches[i].parents) tie(i, p)
     }
   }

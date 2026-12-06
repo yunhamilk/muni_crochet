@@ -139,3 +139,43 @@ describe('stuffing', () => {
       expect(Math.hypot(...s.stitches[i].pos.map((x, j) => x - lay.stitches[i].pos[j]))).toBeLessThan(lay.radius)
   })
 })
+
+describe('openings and short rows in 3D', () => {
+  it('chains over an opening are not joined to the round before', () => {
+    const chart = chartRounds([6, 12, 18, 24, 24], [], SW, RH)
+    chart[4] = { ...chart[4], ops: [...new Array(10).fill('sc'), ...new Array(4).fill('ch'), ...new Array(10).fill('sc')] }
+    const lay = layoutStitches(chart, [], SW, RH)
+    const chains = lay.rounds[4].filter((s) => s.op === 'ch')
+    expect(chains).toHaveLength(4)
+    for (const c of chains) expect(lay.stitches[c.made[0]].parents).toEqual([])
+    // Everything else still is.
+    for (const s of lay.rounds[4].filter((x) => x.op !== 'ch')) expect(lay.stitches[s.made[0]].parents).toHaveLength(1)
+  })
+
+  it('short rows make extra stitches, and the round works into the top of them', () => {
+    const chart = chartRounds([6, 12, 18, 24, 24], [], SW, RH)
+    chart[4] = { ...chart[4], tall: new Array(24).fill('hdc'), shortRows: [{ from: 5, to: 9, passes: 2 }] }
+    const lay = layoutStitches(chart, [], SW, RH)
+    const steps = lay.rounds[4]
+    const short = steps.filter((s) => s.shortRow)
+    expect(short).toHaveLength(10) // 2 passes over 5 stitches
+    // The round still has its 24 stitches, plus the 10 short-row ones.
+    expect(lay.roundStart[5] - lay.roundStart[4]).toBe(34)
+    // The short rows come right before the stitches they're under.
+    const firstShort = steps.findIndex((s) => s.shortRow)
+    expect(steps.slice(0, firstShort).filter((s) => !s.shortRow)).toHaveLength(5)
+    // The stitches over the patch go into the second pass, not the round before.
+    const secondPass = new Set(short.filter((s) => s.shortRow!.pass === 1).flatMap((s) => s.made))
+    for (const s of steps.slice(firstShort + 10, firstShort + 15)) expect(secondPass.has(lay.stitches[s.made[0]].parents[0])).toBe(true)
+    // hdc stitches are drawn taller.
+    expect(lay.stitches[steps[0].made[0]].height).toBe(1.5)
+  })
+
+  it('reads out short rows and tall stitches', () => {
+    const chart = chartRounds([6, 12, 18, 24, 24], [], SW, RH)
+    chart[4] = { ...chart[4], tall: [...new Array(12).fill('sc'), ...new Array(12).fill('hdc')], shortRows: [{ from: 14, to: 17, passes: 2 }] }
+    const lay = layoutStitches(chart, [], SW, RH)
+    const runs = stepRuns(lay.rounds[4]).map((r) => (r.shortRow ? `short${r.shortRow.pass}x${r.count}` : `${r.label}x${r.count}`))
+    expect(runs).toEqual(['scx12', 'hdcx2', 'short0x4', 'short1x4', 'hdcx10'])
+  })
+})

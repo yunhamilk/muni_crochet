@@ -13,10 +13,11 @@
 //   body is crocheted closed there and the pieces are sewn on top.
 
 import { buildTopology, geodesic, levelLengths, type Topology } from './geodesic'
-import { roundField } from './roundField'
+import { roundField, roundLevels } from './roundField'
 import type { PartGrouping } from './parts'
 import { NO_EDIT, stretchMesh, type Frame, type PieceEdit } from './pose'
-import { chartRounds, traceRings, type Ring } from './chart'
+import { chartRounds, nearestFraction, traceRings, type Ring } from './chart'
+import { finishChart, type Opening } from './finish'
 import { closeOff, DEFAULT_GAUGE, tidyCounts, type Gauge, type PatternPiece, type PatternResult } from './pieces'
 import type { MeshData } from './slice'
 import { stitchCountsFromCircumferences } from './stitches'
@@ -50,23 +51,28 @@ export function patternFromParts(shapes: PieceShape[], grouping: PartGrouping, g
   const info = shapes
   const names = nameParts(grouping, info)
 
-  type Written = { part: number; counts: number[]; open: boolean; rings: (Ring | null)[] }
+  type Written = { part: number; counts: number[]; open: boolean; rings: (Ring | null)[]; holes: Measured['holes']; endFor: number; trueRings: number }
   const written: Written[] = []
   let dropped = 0
   for (const p of parts) {
     if (p.area === 0) continue
-    const measured = ringsOf(info[p.id], gauge.rowHeight, edits[p.id] ?? NO_EDIT)
+    const measured = ringsOf(info[p.id], gauge, edits[p.id] ?? NO_EDIT)
     const circs = measured?.lens
     if (!measured || !circs || circs.length < MIN_ROUNDS) {
       dropped++
       continue
     }
-    const open = p.parent >= 0 && info[p.id].hasOpenEnd
+    let open = p.parent >= 0 && info[p.id].hasOpenEnd
+    // A piece sewn on right at the far end (a head on top of the body): leave the end open for it.
+    const atEnd = open ? undefined : measured.holes.find((h) => h.round >= circs.length - 2)
+    if (atEnd) open = true
     let counts = stitchCountsFromCircumferences(circs, gauge.stitchWidth)
     if (tidy) counts = tidyCounts(counts)
     if (!open) counts = closeOff(counts, tidy ? 6 : 1)
-    written.push({ part: p.id, counts, open, rings: measured.rings })
+    written.push({ part: p.id, counts, open, rings: measured.rings, holes: measured.holes.filter((h) => h !== atEnd), endFor: atEnd ? atEnd.part : -1, trueRings: measured.trueRings })
   }
+  // Only pieces that are actually made get openings.
+  const made = new Set(written.map((w) => w.part))
   if (dropped > 0) warnings.push(`${dropped} tiny piece${dropped > 1 ? 's were' : ' was'} too small to crochet and left out. Make the toy bigger or join ${dropped > 1 ? 'them' : 'it'} back on.`)
 
   // Matching pieces (left and right ear) become one piece with "make 2".
@@ -91,10 +97,14 @@ export function patternFromParts(shapes: PieceShape[], grouping: PartGrouping, g
     const parent = parts[g.part].parent
     const note = [
       g.parts.length > 1 ? `make ${g.parts.length}` : '',
-      g.open ? `start at the tip; leave the last round open, stuff, and sew onto the ${names[parent].toLowerCase()}` : '',
+      g.open && parent >= 0 ? `start at the tip; leave the last round open, stuff, and sew onto the ${names[parent].toLowerCase()}` : '',
+      g.endFor >= 0 ? `leave the last round open: the ${names[g.endFor].toLowerCase()} is sewn on over it` : '',
     ].filter(Boolean).join('; ')
-    // The flat chart, and where in each round the incs and decs go.
-    const chart = chartRounds(g.counts, g.rings, gauge.stitchWidth, gauge.rowHeight)
+    // The flat chart, and where in each round the incs and decs go; then
+    // openings where other pieces are sewn on, and taller stitches where the
+    // rounds are farther apart (finish.ts).
+    const openings: Opening[] = g.holes.filter((h) => made.has(h.part)).map((h) => ({ round: h.round, u: h.u, size: h.size, name: names[h.part] }))
+    const chart = finishChart(chartRounds(g.counts, g.rings, gauge.stitchWidth, gauge.rowHeight), g.rings.slice(0, g.trueRings), openings, gauge.stitchWidth, gauge.rowHeight)
     return { name, counts: g.counts, chart, rings: g.rings, ...(note ? { note } : {}), ...(g.open ? { open: true } : {}) }
   })
   return { pieces, warnings, maxLoops: parts.length, partNames: names, pieceParts: groups.map((g) => g.parts) }
@@ -126,6 +136,8 @@ export interface PieceShape {
   max: number[]
   /** Points in the piece itself (not the filled-in holes). */
   realPoints: number
+  /** Holes filled in where other pieces are sewn on: the middle point added to fill it, its edge, and which part goes there. */
+  holes: { center: number; edges: [number, number][]; part: number }[]
 }
 
 function pieceShape(placed: MeshData, faceParts: Int32Array, part: number, parent: number, partCount: number): PieceShape {
@@ -195,6 +207,7 @@ function pieceShape(placed: MeshData, faceParts: Int32Array, part: number, paren
   // Fill every other hole with a fan of triangles to a new center point (the
   // piece is crocheted closed there, and the smaller piece sewn on top).
   const openEdge: number[] = []
+  const filled: PieceShape['holes'] = []
   for (const h of holes.values()) {
     const pts = new Set(h.edges.flat())
     if (parent >= 0 && h.votes.indexOf(Math.max(...h.votes)) === parent) {
@@ -206,6 +219,10 @@ function pieceShape(placed: MeshData, faceParts: Int32Array, part: number, paren
     const center = positions.length / 3
     positions.push(c[0], c[1], c[2])
     for (const [a, b] of h.edges) index.push(b, a, center) // reversed, to face outward like the rest
+    // Which part is across most of its edge (the piece sewn on there).
+    let across = -1
+    for (let q = 0; q < partCount; q++) if (q !== part && h.votes[q] > 0 && (across < 0 || h.votes[q] > h.votes[across])) across = q
+    filled.push({ center, edges: h.edges, part: across })
   }
   const min = [Infinity, Infinity, Infinity]
   const max = [-Infinity, -Infinity, -Infinity]
@@ -230,7 +247,7 @@ function pieceShape(placed: MeshData, faceParts: Int32Array, part: number, paren
     const len = Math.hypot(a[0], a[1], a[2])
     if (len > 0) axis = [a[0] / len, a[1] / len, a[2] / len]
   }
-  return { mesh, faces, frame: { pivot, axis }, start, openEdge, hasOpenEnd, center, min, max, realPoints }
+  return { mesh, faces, frame: { pivot, axis }, start, openEdge, hasOpenEnd, center, min, max, realPoints, holes: filled }
 }
 
 /**
@@ -257,20 +274,24 @@ function magicRingPoint(topo: Topology, openEdge: number[], realPoints: number):
 interface Measured {
   lens: number[]
   rings: (Ring | null)[]
+  /** Holes where other pieces are sewn on: the round through the middle, where along it, how far round (cm), and the part. */
+  holes: { round: number; u: number; size: number; part: number }[]
+  /** Rounds whose rings are where the round really goes (after these, near an open edge, they're pulled in). */
+  trueRings: number
 }
 
 /** Rings already worked out, per piece and size (changing one piece shouldn't redo the others). */
 const ringCache = new WeakMap<PieceShape, Map<string, Measured | null>>()
 
-function ringsOf(shape: PieceShape, rowHeight: number, edit: PieceEdit): Measured | null {
+function ringsOf(shape: PieceShape, gauge: Gauge, edit: PieceEdit): Measured | null {
   let cache = ringCache.get(shape)
   if (!cache) ringCache.set(shape, (cache = new Map()))
-  const key = `${rowHeight}|${edit.size}|${edit.length}|${edit.width}`
-  if (!cache.has(key)) cache.set(key, measureRings(shape, rowHeight, edit))
+  const key = `${gauge.rowHeight}|${gauge.stitchWidth}|${edit.size}|${edit.length}|${edit.width}`
+  if (!cache.has(key)) cache.set(key, measureRings(shape, gauge.rowHeight, gauge.stitchWidth, edit))
   return cache.get(key)!
 }
 
-function measureRings(shape: PieceShape, rowHeight: number, edit: PieceEdit): Measured | null {
+function measureRings(shape: PieceShape, rowHeight: number, stitchWidth: number, edit: PieceEdit): Measured | null {
   if (shape.realPoints === 0) return null
   const mesh = stretchMesh(shape.mesh, shape.frame, edit)
   const topo = buildTopology(mesh)
@@ -284,12 +305,15 @@ function measureRings(shape: PieceShape, rowHeight: number, edit: PieceEdit): Me
   } else {
     for (const x of d) if (Number.isFinite(x)) total = Math.max(total, x) // go all the way round
   }
-  const rounds = Math.max(1, Math.round(total / rowHeight))
-  const levels = Array.from({ length: rounds }, (_, k) => ((k + 1) * total) / rounds)
-  const lens = levelLengths(topo, d, levels)
   const seam = seamDirection(shape.frame.axis)
   const outward = facesOutward(mesh) ? 1 : -1
-  if (!shape.hasOpenEnd) return { lens, rings: traceRings(topo, d, levels, seam, outward) }
+  // Spaced so the tightest side gets plain sc; elsewhere stitches get taller.
+  const levels = roundLevels(total, rowHeight, stitchWidth, (L) => traceRings(topo, d, [L], seam, outward)[0])
+  const lens = levelLengths(topo, d, levels)
+  if (!shape.hasOpenEnd) {
+    const rings = traceRings(topo, d, levels, seam, outward)
+    return { lens, rings, holes: holesOn(shape, mesh, d, levels, rings), trueRings: rings.length }
+  }
   // Near a slanted open edge the rings bend to follow it and flare out (and
   // the edge itself zig-zags along triangle edges, so it measures too long).
   // From the round that first reaches the edge (by walking distance; the
@@ -303,7 +327,28 @@ function measureRings(shape: PieceShape, rowHeight: number, edit: PieceEdit): Me
   // so they can't run off the piece), so Follow Along covers the whole piece.
   // The last ring is the edge itself: keep it a hair inside, where it's a clean loop.
   const ringLevels = levels.map((L) => Math.min(L, total - 0.25 * rowHeight))
-  return { lens, rings: traceRings(topo, d, ringLevels, seam, outward) }
+  const rings = traceRings(topo, d, ringLevels, seam, outward)
+  return { lens, rings, holes: holesOn(shape, mesh, d, ringLevels, rings), trueRings: levels.filter((L) => L <= total - 0.25 * rowHeight).length }
+}
+
+/** Where each filled-in hole is among the rounds. */
+function holesOn(shape: PieceShape, mesh: MeshData, d: ArrayLike<number>, levels: number[], rings: (Ring | null)[]): Measured['holes'] {
+  const p = mesh.positions
+  const out: Measured['holes'] = []
+  for (const h of shape.holes) {
+    if (h.part < 0 || !Number.isFinite(d[h.center])) continue
+    // The round whose level is nearest the middle of the hole.
+    let round = 0
+    for (let k = 1; k < levels.length; k++) if (Math.abs(levels[k] - d[h.center]) < Math.abs(levels[round] - d[h.center])) round = k
+    const ring = rings[round]
+    if (!ring) continue
+    let size = 0
+    for (const [a, b] of h.edges) size += Math.hypot(p[a * 3] - p[b * 3], p[a * 3 + 1] - p[b * 3 + 1], p[a * 3 + 2] - p[b * 3 + 2])
+    // (The edge zig-zags along triangle edges, so it measures about a tenth too long.)
+    const c = [p[h.center * 3], p[h.center * 3 + 1], p[h.center * 3 + 2]]
+    out.push({ round, u: nearestFraction(ring, c), size: size * 0.9, part: h.part })
+  }
+  return out
 }
 
 /** The point farthest away, given walking distances `d` from `start`. */

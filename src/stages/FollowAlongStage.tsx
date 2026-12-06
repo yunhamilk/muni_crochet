@@ -11,12 +11,12 @@ import { Canvas, useThree } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import { Color, InstancedMesh, Matrix4, TorusGeometry } from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-import { chartPattern, chartRounds } from '../lib/chart'
-import { layoutStitches, stepRuns, stuff, type Layout, type Stitch } from '../lib/followAlong'
+import { chartPattern, chartRounds, type Op, type Tall } from '../lib/chart'
+import { layoutStitches, stepRuns, stuff, type Layout, type Run, type Stitch } from '../lib/followAlong'
 import type { Gauge } from '../lib/pieces'
 import { formatRound } from '../lib/stitches'
 import type { Piece } from './PatternStage'
-import { guidesFor, StitchGuide } from './StitchGuide'
+import { guidesFor, StitchGuide, type GuideKind } from './StitchGuide'
 
 /** The standard amigurumi ball (up to 36, six plain rounds, back down) to try Follow Along without making a model. */
 const SAMPLE_COUNTS = [6, 12, 18, 24, 30, 36, 36, 36, 36, 36, 36, 36, 30, 24, 18, 12, 6]
@@ -27,12 +27,23 @@ interface Progress {
   step: number | null
 }
 
-const OP_SHORT = { sc: 'sc', inc: 'inc', dec: 'dec' } as const
-const OP_LONG = {
-  sc: 'single crochet in the next stitch',
-  inc: 'increase: 2 sc in the same stitch',
-  dec: 'decrease: sc the next 2 stitches together',
-} as const
+/** Which guide explains a step. */
+function guideOf(r: { op: Op; tall: Tall; shortRow?: unknown }): GuideKind {
+  if (r.shortRow) return 'short'
+  if (r.op === 'ch') return 'ch'
+  if (r.op === 'inc' || r.op === 'dec') return r.op
+  return r.tall
+}
+
+/** What a run of steps says, e.g. "4 hdc", "hdc inc", "ch 6", "short row 1: 8 sc, turn". */
+function runText(r: Run, last: boolean): string {
+  if (r.shortRow) return `short row ${r.shortRow.pass + 1}: ${r.count} sc, turn${last ? '' : ', ch 1'}`
+  if (r.op === 'ch') return `ch ${r.count}, skip ${r.count}`
+  if (r.op === 'sc') return `${r.count} ${r.label}`
+  return `${r.count > 1 ? `${r.count} ` : ''}${r.label}`
+}
+
+const GUIDE_NAMES: Record<GuideKind, string> = { magic: 'Magic ring', sc: 'sc', hdc: 'hdc', dc: 'dc', inc: 'inc', dec: 'dec', ch: 'Opening (ch)', short: 'Short rows', fasten: 'Fasten off' }
 
 export function FollowAlongStage({ pieces, gauge }: { pieces: Piece[]; gauge: Gauge }) {
   const [useSample, setUseSample] = useState(false)
@@ -123,13 +134,14 @@ function FollowPiece({ piece, gauge, picker }: { piece: Piece; gauge: Gauge; pic
     const r = chartPattern(chart).find((x) => x.from <= round + 1 && round + 1 <= x.to)!
     return formatRound({ ...r, from: round + 1, to: round + 1 })
   }, [chart, round])
-  const guides = guidesFor(steps.map((s) => s.op), round, isLast)
+  const guides = guidesFor(steps.map(guideOf), round, isLast)
   // The guide picked for this round (back to the first one on a new round).
   const [picked, setPicked] = useState({ round: 0, i: 0 })
   const guide = picked.round === round ? picked.i : 0
   const setGuide = (i: number) => setPicked({ round, i })
   // During play, show the guide for the stitch being made.
-  const shownGuide = activeStep !== null && playing ? Math.max(0, guides.indexOf(steps[activeStep].op)) : Math.min(guide, guides.length - 1)
+  const shownGuide = activeStep !== null && playing ? Math.max(0, guides.indexOf(guideOf(steps[activeStep]))) : Math.min(guide, guides.length - 1)
+  const notes = chart[round].notes ?? []
 
   return (
     <div className="stage follow">
@@ -140,7 +152,9 @@ function FollowPiece({ piece, gauge, picker }: { piece: Piece; gauge: Gauge; pic
           <span className="muted">{chart[round].count} stitches at the end</span>
         </div>
         <p className="round-line">{line}</p>
+        {notes.map((n) => <p key={n} className="round-note">{n}</p>)}
         {chart[round].shaped && <p className="hint">This round puts its increases or decreases where the piece bulges, so follow the steps in order.</p>}
+        {chart[round].tall && <p className="hint">Taller stitches (hdc, dc) go where the rows sit farther apart, so this side of the piece grows more.</p>}
 
         <h3>Step by step <span className="hint">(from the stitch marker at the back)</span></h3>
         <ol className="step-runs">
@@ -148,27 +162,28 @@ function FollowPiece({ piece, gauge, picker }: { piece: Piece; gauge: Gauge; pic
             const on = activeStep !== null && activeStep >= r.first && activeStep <= r.last
             const done = activeStep !== null && activeStep > r.last
             return (
-              <li key={i} className={on ? 'on' : done ? 'done' : ''} title={OP_LONG[r.op]}
-                onClick={() => setGuide(Math.max(0, guides.indexOf(r.op)))}>
-                <strong>{r.op === 'sc' ? `${r.count} sc` : `${r.count > 1 ? `${r.count} ` : ''}${OP_SHORT[r.op]}`}</strong>
+              <li key={i} className={`${on ? 'on' : done ? 'done' : ''}${r.shortRow ? ' short' : r.op === 'ch' ? ' chain' : r.tall !== 'sc' ? ' tall' : ''}`}
+                onClick={() => setGuide(Math.max(0, guides.indexOf(guideOf(r))))}>
+                <strong>{runText(r, !!r.shortRow && r.shortRow.pass === r.shortRow.passes - 1)}</strong>
                 {on && r.count > 1 && <span className="hint"> ({activeStep! - r.first + 1}/{r.count})</span>}
               </li>
             )
           })}
         </ol>
         <p className="hint">
-          {round === 0 ? 'Work these into a magic ring.' : `${steps.length} steps: one for each stitch of round ${round}.`}
+          {round === 0 ? 'Work these into a magic ring.' : `Work these into the ${chart[round - 1].count} stitches of round ${round}.`}
           {' '}Click a step to see how to make it.
         </p>
 
         <div className="guide-tabs">
           {guides.map((g, i) => (
             <button key={g} className={`small${i === shownGuide ? ' active' : ''}`} onClick={() => setGuide(i)}>
-              {{ magic: 'Magic ring', sc: 'sc', inc: 'inc', dec: 'dec', fasten: 'Fasten off' }[g]}
+              {GUIDE_NAMES[g]}
             </button>
           ))}
         </div>
-        <StitchGuide kind={guides[shownGuide]} compact={playing} />
+        {/* A new guide starts at its first picture. */}
+        <StitchGuide key={guides[shownGuide]} kind={guides[shownGuide]} compact={playing} />
 
         {isLast && <p className="muted">{piece.open ? 'Last round! Fasten off, leaving a long tail for sewing. Stuff, then sew on.' : 'Last round! Stuff firmly, close the last stitches and fasten off.'}</p>}
       </section>
@@ -270,12 +285,15 @@ function Loops({ stitches, from, to, color, opacity, gauge, highlight = [] }: {
       // Across the fabric (the third direction, out of the surface).
       const nx = t[1] * g[2] - t[2] * g[1], ny = t[2] * g[0] - t[0] * g[2], nz = t[0] * g[1] - t[1] * g[0]
       const sx = (Math.min(s.width, gauge.stitchWidth * 1.6) * 0.5) / 1.32
-      const sy = (gauge.rowHeight * 0.5) / 1.32
+      const sy = (gauge.rowHeight * 0.5 * s.height) / 1.32 // hdc and dc stand taller
       const grow = hi.has(i) ? 1.35 : 1
+      // A tall stitch reaches down toward the round before: center it lower, its top at the ring.
+      const down = (gauge.rowHeight * (s.height - 1)) / 2
+      const cx = s.pos[0] - g[0] * down, cy = s.pos[1] - g[1] * down, cz = s.pos[2] - g[2] * down
       basis.set(
-        t[0] * sx * grow, g[0] * sy * grow, nx * sy * 0.6, s.pos[0],
-        t[1] * sx * grow, g[1] * sy * grow, ny * sy * 0.6, s.pos[1],
-        t[2] * sx * grow, g[2] * sy * grow, nz * sy * 0.6, s.pos[2],
+        t[0] * sx * grow, g[0] * sy * grow, nx * 0.6 * (gauge.rowHeight * 0.5) / 1.32, cx,
+        t[1] * sx * grow, g[1] * sy * grow, ny * 0.6 * (gauge.rowHeight * 0.5) / 1.32, cy,
+        t[2] * sx * grow, g[2] * sy * grow, nz * 0.6 * (gauge.rowHeight * 0.5) / 1.32, cz,
         0, 0, 0, 1,
       )
       mesh.setMatrixAt(n, basis)

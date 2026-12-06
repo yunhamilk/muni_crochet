@@ -7,7 +7,7 @@
 
 import { useEffect, useState } from 'react'
 
-export type GuideKind = 'magic' | 'sc' | 'inc' | 'dec' | 'fasten'
+export type GuideKind = 'magic' | 'sc' | 'hdc' | 'dc' | 'inc' | 'dec' | 'ch' | 'short' | 'fasten'
 
 const YARN = '#c76b86'
 const YARN_DARK = '#8f3f58'
@@ -28,8 +28,12 @@ interface Frame {
   target?: number[]
   /** Only the front loop of these stitches is used (invisible decrease). */
   front?: boolean
-  /** New stitches made so far: [stitch of the round before it sits on, how wide (1, or 2 for a dec)]. */
-  made?: [number, number][]
+  /** New stitches made so far: [stitch of the round before it sits on, how wide (1, or 2 for a dec), how tall in sc (1, 1.5, 2)]. */
+  made?: [number, number, number?][]
+  /** Chains bridging over these stitches of the round before (which are skipped). */
+  chains?: number[]
+  /** Short rows: rows of sc stacked over stitches from..to, and which way the last one went. */
+  short?: { from: number; to: number; rows: number; dir?: 1 | -1 }
   /** A green "do this" arrow, as an SVG path. */
   arrow?: string
   /** Magic ring pictures. */
@@ -71,7 +75,7 @@ const GUIDES: Record<GuideKind, { title: string; summary: string; frames: Frame[
   },
   inc: {
     title: 'Increase (inc)',
-    summary: '2 single crochet in the same stitch: the round gets one stitch bigger.',
+    summary: '2 single crochet in the same stitch: the round gets one stitch bigger. (An "hdc inc" or "dc inc" is the same with 2 hdc or 2 dc.)',
     frames: [
       { caption: '1. Find the next stitch.', hook: { x: 30, y: 58, angle: -25 }, loops: 1, target: [2] },
       { caption: '2. Make 1 single crochet in it (hook in under both loops, yarn over, pull up a loop, yarn over, pull through both).', hook: { x: sx(2) + 8, y: 60, angle: -25 }, loops: 1, target: [2], made: [[2, 1]] },
@@ -82,13 +86,57 @@ const GUIDES: Record<GuideKind, { title: string; summary: string; frames: Frame[
   },
   dec: {
     title: 'Decrease (dec, the invisible way)',
-    summary: 'Crochet 2 stitches together into 1: the round gets one stitch smaller. Using front loops only hides it.',
+    summary: 'Crochet 2 stitches together into 1: the round gets one stitch smaller. Using front loops only hides it. (For "hdc2tog" or "dc2tog", yarn over first and finish it like an hdc or dc.)',
     frames: [
       { caption: '1. Find the next 2 stitches.', hook: { x: 30, y: 58, angle: -25 }, loops: 1, target: [2, 3], front: true },
       { caption: '2. Put the hook under the FRONT loop only of the first stitch (the loop nearest you).', hook: { x: sx(2), y: LOOP_Y + 4, angle: -25, through: [2] }, loops: 1, target: [2, 3], front: true, arrow: `M${sx(2) - 30} 72 Q ${sx(2) - 20} 100, ${sx(2) - 4} ${LOOP_Y + 2}` },
       { caption: '3. Without pulling out, also go under the FRONT loop only of the second stitch. 3 loops on the hook.', hook: { x: sx(3), y: LOOP_Y + 4, angle: -25, through: [2, 3] }, loops: 1, target: [2, 3], front: true, arrow: `M${sx(2) + 6} ${LOOP_Y + 6} Q ${sx(2) + 24} ${LOOP_Y + 14}, ${sx(3) - 4} ${LOOP_Y + 4}` },
       { caption: '4. Yarn over and pull through the 2 front loops. 2 loops on the hook.', hook: { x: sx(3) - 12, y: 76, angle: -25 }, loops: 2, yo: true, target: [2, 3], front: true },
       { caption: '5. Yarn over and pull through both loops. 1 loop left: two stitches became one.', hook: { x: sx(3) + 10, y: 60, angle: -25 }, loops: 1, made: [[2.5, 2]] },
+    ],
+  },
+  hdc: {
+    title: 'Half double crochet (hdc)',
+    summary: 'About 1½ times as tall as a sc. Used where the rows need to be a bit farther apart.',
+    frames: [
+      { caption: '1. Start with 1 loop on the hook. Yarn over FIRST (before going into the stitch).', hook: { x: 30, y: 58, angle: -25 }, loops: 1, yo: true, target: [2] },
+      { caption: '2. Push the hook in under both loops of the next stitch.', hook: { x: sx(2), y: LOOP_Y, angle: -25, through: [2] }, loops: 2, target: [2], arrow: `M${sx(2) - 30} 70 Q ${sx(2) - 20} 100, ${sx(2) - 4} ${LOOP_Y - 2}` },
+      { caption: '3. Yarn over and pull up a loop. Now 3 loops on the hook.', hook: { x: sx(2) - 6, y: 70, angle: -25 }, loops: 3, target: [2] },
+      { caption: '4. Yarn over and pull through ALL 3 loops at once.', hook: { x: sx(2) - 6, y: 70, angle: -25 }, loops: 3, yo: true, target: [2] },
+      { caption: '5. 1 loop left: one half double crochet done. It stands taller than a sc.', hook: { x: sx(2) + 10, y: 44, angle: -25 }, loops: 1, made: [[2, 1, 1.5]] },
+    ],
+  },
+  dc: {
+    title: 'Double crochet (dc)',
+    summary: 'About twice as tall as a sc. Used where the rows need to be much farther apart.',
+    frames: [
+      { caption: '1. Start with 1 loop on the hook. Yarn over FIRST.', hook: { x: 30, y: 58, angle: -25 }, loops: 1, yo: true, target: [2] },
+      { caption: '2. Push the hook in under both loops of the next stitch, yarn over and pull up a loop: 3 loops on the hook.', hook: { x: sx(2) - 6, y: 68, angle: -25 }, loops: 3, target: [2] },
+      { caption: '3. Yarn over and pull through the first 2 loops only. 2 loops left.', hook: { x: sx(2) - 6, y: 60, angle: -25 }, loops: 2, yo: true, target: [2] },
+      { caption: '4. Yarn over and pull through the last 2 loops.', hook: { x: sx(2) - 6, y: 52, angle: -25 }, loops: 2, yo: true, target: [2] },
+      { caption: '5. 1 loop left: one double crochet done, about two sc tall.', hook: { x: sx(2) + 10, y: 30, angle: -25 }, loops: 1, made: [[2, 1, 2]] },
+    ],
+  },
+  ch: {
+    title: 'Chain across an opening',
+    summary: 'Leaves a gap in the fabric where another piece (an arm, a leg) will be sewn on.',
+    frames: [
+      { caption: '1. Get to where the opening starts. 1 loop on the hook.', hook: { x: sx(0) + 30, y: 60, angle: -25 }, loops: 1, target: [1, 2, 3], made: [[0, 1]] },
+      { caption: '2. Chain 1: yarn over and pull through the loop on the hook. Don\'t go into the stitch below!', hook: { x: sx(1) + 20, y: 60, angle: -25 }, loops: 1, yo: true, target: [1, 2, 3], made: [[0, 1]], chains: [1] },
+      { caption: '3. Keep chaining: one chain for each stitch you skip (here, 3).', hook: { x: sx(3) + 20, y: 60, angle: -25 }, loops: 1, target: [1, 2, 3], made: [[0, 1]], chains: [1, 2, 3] },
+      { caption: '4. Skip those stitches and sc into the next stitch after them. The chains bridge across, leaving a slot underneath.', hook: { x: sx(4) + 10, y: 60, angle: -25 }, loops: 1, made: [[0, 1], [4, 1]], chains: [1, 2, 3] },
+      { caption: '5. Next round, work into each chain as if it were a stitch. The slot stays open: sew the piece\'s open end around it.', made: [[0, 1], [4, 1], [5, 1]], chains: [1, 2, 3] },
+    ],
+  },
+  short: {
+    title: 'Short rows',
+    summary: 'Extra rows over just part of the round, to make that side taller (where even dc is too short).',
+    frames: [
+      { caption: '1. When you get to the patch, sc across the stitches it says (here, 4).', short: { from: 1, to: 4, rows: 1, dir: 1 } },
+      { caption: '2. Turn your work around. Ch 1 (it doesn\'t count as a stitch).', short: { from: 1, to: 4, rows: 1, dir: -1 } },
+      { caption: '3. Sc back across the same stitches, into the ones you just made.', short: { from: 1, to: 4, rows: 2, dir: -1 } },
+      { caption: '4. Turn again and ch 1. That\'s 2 short rows: this patch is now 2 rows taller, and you\'re facing the right way again.', short: { from: 1, to: 4, rows: 2, dir: 1 } },
+      { caption: '5. Carry on with the round as written, working over the patch into the top of the short rows.', short: { from: 1, to: 4, rows: 2 }, made: [[0, 1], [1, 1, 3], [2, 1, 3], [3, 1, 3], [4, 1, 3], [5, 1]] },
     ],
   },
   fasten: {
@@ -102,22 +150,19 @@ const GUIDES: Record<GuideKind, { title: string; summary: string; frames: Frame[
   },
 }
 
-/** Which guides a round needs, in order: magic ring first, then each stitch it uses. */
-export function guidesFor(ops: string[], round: number, isLast: boolean): GuideKind[] {
-  const out: GuideKind[] = []
-  if (round === 0) out.push('magic')
-  if (round === 0 || ops.includes('sc')) out.push('sc')
-  if (ops.includes('inc')) out.push('inc')
-  if (ops.includes('dec')) out.push('dec')
-  if (isLast) out.push('fasten')
-  return out
+/** Which guides a round needs, in order: magic ring first, then each stitch it uses (by name, e.g. "hdc", "inc", "ch", "short"). */
+export function guidesFor(kinds: GuideKind[], round: number, isLast: boolean): GuideKind[] {
+  const order: GuideKind[] = ['magic', 'sc', 'hdc', 'dc', 'inc', 'dec', 'ch', 'short', 'fasten']
+  const want = new Set(kinds)
+  if (round === 0) want.add('magic').add('sc')
+  if (isLast) want.add('fasten')
+  return order.filter((k) => want.has(k))
 }
 
 export function StitchGuide({ kind, compact = false }: { kind: GuideKind; compact?: boolean }) {
   const g = GUIDES[kind]
   const [frame, setFrame] = useState(0)
   const [playing, setPlaying] = useState(true)
-  useEffect(() => setFrame(0), [kind])
   useEffect(() => {
     if (!playing) return
     // Linger longer on the last picture, like most crochet GIFs.
@@ -161,7 +206,9 @@ function Scene({ f }: { f: Frame }) {
         </marker>
       </defs>
       {f.ring ? <Ring {...f.ring} /> : <OldRound target={f.target ?? []} front={!!f.front} />}
-      {(f.made ?? []).map(([at, w], i) => <NewStitch key={i} at={at} wide={w} />)}
+      {f.short && <ShortRowPatch {...f.short} />}
+      {(f.made ?? []).map(([at, w, h], i) => <NewStitch key={i} at={at} wide={w} tall={h ?? 1} />)}
+      {f.chains && <Chains over={f.chains} />}
       {f.hook && <Hook {...f.hook} loops={f.loops ?? 0} yo={!!f.yo} />}
       {/* The near half of a loop the hook goes through, drawn over the hook. */}
       {!f.ring && throughLoops.map((i) => (
@@ -196,14 +243,52 @@ function OldRound({ target, front }: { target: number[]; front: boolean }) {
 }
 
 /** A finished new stitch, sitting on top of stitch `at` of the round before. */
-function NewStitch({ at, wide }: { at: number; wide: number }) {
+function NewStitch({ at, wide, tall = 1 }: { at: number; wide: number; tall?: number }) {
   const x = sx(at)
   const half = wide === 2 ? 26 : 12
+  // Taller stitches (hdc, dc) stand higher; the top loop moves up with them.
+  const top = 78 - (tall - 1) * 30
+  const lift = top - 78
   return (
     <g>
       {/* a dec's legs lean in from both stitches it used (Λ); a sc's sit straight up (V) */}
-      <path d={`M${x - half} ${LOOP_Y - 4} L${x - 3} 78 M${x + half} ${LOOP_Y - 4} L${x + 3} 78`} stroke={YARN} strokeWidth={5} strokeLinecap="round" />
-      <path d={`M${x - 14} 76 A 14 6 0 0 1 ${x + 14} 76 A 14 6 0 0 1 ${x - 14} 76`} fill="none" stroke={YARN} strokeWidth={4} />
+      <path d={`M${x - half} ${LOOP_Y - 4} L${x - 3} ${top} M${x + half} ${LOOP_Y - 4} L${x + 3} ${top}`} stroke={YARN} strokeWidth={5} strokeLinecap="round" />
+      {tall > 1.2 && tall < 2.5 && <path d={`M${x - 8} ${(LOOP_Y + top) / 2 + 4} L${x + 8} ${(LOOP_Y + top) / 2 - 2}`} stroke={YARN_DARK} strokeWidth={3} strokeLinecap="round" />}
+      <path d={`M${x - 14} ${76 + lift} A 14 6 0 0 1 ${x + 14} ${76 + lift} A 14 6 0 0 1 ${x - 14} ${76 + lift}`} fill="none" stroke={YARN} strokeWidth={4} />
+    </g>
+  )
+}
+
+/** Chains bridging over stitches of the round before (left unworked, dashed). */
+function Chains({ over }: { over: number[] }) {
+  return (
+    <g>
+      {over.map((i) => (
+        <g key={i}>
+          <rect x={sx(i) - 20} y={LOOP_Y - 14} width={40} height={26} fill="#fff" opacity={0.7} />
+          <ellipse cx={sx(i)} cy={76} rx={16} ry={6} fill="none" stroke={YARN} strokeWidth={4} />
+        </g>
+      ))}
+      <text x={(sx(over[0]) + sx(over[over.length - 1])) / 2} y={156} fontSize={11} fill={YARN_DARK} textAnchor="middle">skipped: this is the opening</text>
+    </g>
+  )
+}
+
+/** Short rows: `rows` rows of little stitches stacked over stitches from..to. */
+function ShortRowPatch({ from, to, rows, dir }: { from: number; to: number; rows: number; dir?: 1 | -1 }) {
+  const out = []
+  for (let r = 0; r < rows; r++)
+    for (let i = from; i <= to; i++) {
+      const y = 82 - r * 22
+      out.push(<ellipse key={`${r}-${i}`} cx={sx(i)} cy={y} rx={15} ry={6} fill="none" stroke={YARN} strokeWidth={4} />)
+      out.push(<path key={`l${r}-${i}`} d={`M${sx(i) - 6} ${y + 18} L${sx(i)} ${y + 5} L${sx(i) + 6} ${y + 18}`} fill="none" stroke={YARN} strokeWidth={3} />)
+    }
+  const y = 82 - (rows - 1) * 22 - 14
+  return (
+    <g>
+      {out}
+      {dir && <path d={dir === 1 ? `M${sx(from) - 10} ${y} L${sx(to) + 10} ${y}` : `M${sx(to) + 10} ${y} L${sx(from) - 10} ${y}`} stroke={MOVE} strokeWidth={2.5} strokeDasharray="5 4" markerEnd="url(#arrowhead)" />}
+      {dir && <text x={(sx(from) + sx(to)) / 2} y={y - 8} fontSize={11} fill={MOVE} textAnchor="middle">{dir === 1 ? 'work this way →' : '← turn, ch 1, work back'}</text>}
     </g>
   )
 }
