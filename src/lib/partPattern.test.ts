@@ -3,7 +3,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { placeMesh, DEFAULT_PLACEMENT } from './meshPrep'
 import { partsFromCuts, preparePartModel, suggestCuts, type PartGrouping } from './parts'
-import { patternFromParts, pieceShapes, type PieceShape } from './partPattern'
+import { nameParts, patternFromParts, pieceShapes, type PieceShape } from './partPattern'
 import { NO_EDIT, type PieceEdit } from './pose'
 import { simplifyMesh } from './simplify'
 import { BALL_BEAR, unionMesh } from './testShapes'
@@ -87,5 +87,37 @@ describe('ball bear', () => {
     const ears = pat.pieces.filter((p) => p.name.startsWith('Ear'))
     expect(ears).toHaveLength(2)
     expect(ears.every((p) => !/make 2/.test(p.note ?? ''))).toBe(true)
+  })
+})
+
+describe('naming pieces', () => {
+  /** A made-up part list: [parent, area, center] per part (part 0 is the body). */
+  function names(spec: [number, number, number[], number[]?][]) {
+    const parts = spec.map(([parent, area], id) => ({ id, parent, area, cut: id - 1 }))
+    const info = spec.map(([, , c, half = [0.5, 0.5, 0.5]]) => ({
+      center: c, min: c.map((x, j) => x - half[j]), max: c.map((x, j) => x + half[j]),
+    })) as unknown as PieceShape[]
+    return nameParts({ parts, faceParts: new Int32Array(0) }, info)
+  }
+
+  it('an animal on all fours: ears, front and back legs, a tail', () => {
+    expect(names([
+      [-1, 60, [0, 4, 0], [2.5, 4, 4.5]], // body (head included), 0–8 tall
+      [0, 4, [-1, 9, 1]], [0, 4, [1, 9, 1]], // ears, sticking up to 9.5
+      [0, 2, [-1, 0.6, 3]], [0, 2, [1, 0.6, 3]], // front legs
+      [0, 2, [-1.8, 0.5, -1]], [0, 2, [1.8, 0.5, -1]], // back legs
+      [0, 1, [0, 2.5, -4.5]], // tail
+    ])).toEqual(['Body', 'Ear', 'Ear', 'Front leg', 'Front leg', 'Back leg', 'Back leg', 'Tail'])
+  })
+
+  it('a standing bear: head on top with ears, arms at the sides, legs below', () => {
+    expect(names([
+      [-1, 50, [0, 3, 0], [2, 3, 2]], // body
+      [0, 25, [0, 7.5, 0], [1.5, 1.5, 1.5]], // head
+      [1, 2, [-1, 9, 0]], [1, 2, [1, 9, 0]], // ears on the head
+      [1, 2, [0, 7.2, 1.5]], // snout
+      [0, 3, [-2.5, 4, 0]], [0, 3, [2.5, 4, 0]], // arms
+      [0, 3, [-1, 0.5, 0]], [0, 3, [1, 0.5, 0]], // legs
+    ])).toEqual(['Body', 'Head', 'Ear', 'Ear', 'Snout', 'Arm', 'Arm', 'Leg', 'Leg'])
   })
 })

@@ -43,7 +43,7 @@ export interface Opening {
  */
 export function finishChart(chart: ChartRound[], rings: (Ring | null)[], openings: Opening[], stitchWidth: number, rowHeight: number): ChartRound[] {
   const out = chart.map((r) => ({ ...r, ops: [...r.ops] }))
-  for (const o of openings) addOpening(out, o, stitchWidth)
+  for (const o of openings) addOpening(out, o, stitchWidth, rowHeight)
   for (let k = 1; k < out.length; k++) addHeights(out[k], rings[k - 1] ?? null, rings[k] ?? null, rowHeight)
   for (const r of out) r.text = roundText(r)
   return out
@@ -52,16 +52,23 @@ export function finishChart(chart: ChartRound[], rings: (Ring | null)[], opening
 // ---------------------------------------------------------------------------
 // 1. Openings.
 
-function addOpening(chart: ChartRound[], o: Opening, stitchWidth: number) {
-  const r = chart[o.round]
-  if (!r) return
+function addOpening(chart: ChartRound[], o: Opening, stitchWidth: number, rowHeight: number) {
+  // The round through the middle of the hole if there's room there, else a
+  // neighbor (the hole spans a few rounds), else just say where it goes.
+  const across = o.size / Math.PI / rowHeight // rounds the hole spans
+  const tries = [0, 1, -1, 2, -2].filter((k) => Math.abs(k) <= Math.max(0, across / 2 - 0.5))
+  for (const k of tries) if (slot(chart, o.round + k, o, stitchWidth)) return
+  if (chart[o.round]) note(chart[o.round], `Sew the ${o.name.toLowerCase()} on around here.`)
+}
+
+/** Chain across and skip, in round `k`, for opening `o`. False (and nothing changed) if there's no room. */
+function slot(chart: ChartRound[], k: number, o: Opening, stitchWidth: number): boolean {
+  const r = chart[k]
+  if (!r) return false
   const prev = stitchesUsed(r.ops)
   // The slot opens into a hole about twice its length round.
   const n = Math.round(o.size / (2 * stitchWidth))
-  if (o.round === 0 || n < 2 || n > Math.floor(prev / 2) || r.ops.includes('ch')) {
-    note(r, `Sew the ${o.name.toLowerCase()} on around here.`)
-    return
-  }
+  if (k === 0 || n < 2 || n > Math.floor(prev / 2)) return false
   // The ops whose stitches of the round before are under the slot.
   const starts: number[] = []
   let used = 0
@@ -72,31 +79,42 @@ function addOpening(chart: ChartRound[], o: Opening, stitchWidth: number) {
   const mid = o.u * prev
   const from = Math.max(0, Math.min(prev - n, Math.round(mid - n / 2)))
   const inSlot = r.ops.map((_, i) => starts[i] >= from && starts[i] < from + n)
-  const a = inSlot.indexOf(true)
+  let a = inSlot.indexOf(true)
   const b = inSlot.lastIndexOf(true)
-  if (a < 0) return
+  if (a < 0) return false
   const win = r.ops.slice(a, b + 1)
+  // Another opening already there (two legs side by side): just say where this one goes.
+  if (win.includes('ch') || r.ops[a - 1] === 'ch' || r.ops[b + 1] === 'ch') return false
   const u = stitchesUsed(win)
   let diff = stitchesMade(win) - u // incs (or decs) that were in the slot, to move just past it
   const ops: Op[] = [...r.ops.slice(0, a), ...new Array<Op>(u).fill('ch'), ...r.ops.slice(b + 1)]
-  for (let i = a + u; diff !== 0 && i < ops.length; i++) {
-    if (diff > 0 && ops[i] === 'sc') {
-      ops[i] = 'inc'
-      diff--
-    } else if (diff < 0 && ops[i] === 'sc' && ops[i + 1] === 'sc') {
-      ops.splice(i, 2, 'dec')
-      diff++
-    }
+  // Just past the slot first, then on round the round (back to just before it).
+  const end = a + u
+  for (let i = end; diff !== 0 && i < ops.length; i++) diff = moveOne(ops, i, diff)
+  for (let i = 0; diff !== 0 && i < a; i++) {
+    const before = ops.length
+    diff = moveOne(ops, i, diff)
+    if (ops.length < before) a-- // a dec joined two ops before the slot
   }
-  if (diff !== 0) {
-    // Nowhere to move them: no slot, just say where it goes.
-    note(r, `Sew the ${o.name.toLowerCase()} on around here.`)
-    return
-  }
+  if (diff !== 0) return false // nowhere to move them
   r.ops = ops
   note(r, `The chains leave an opening for the ${o.name.toLowerCase()}: don't work into the ${u} stitches under them.`)
-  const next = chart[o.round + 1]
+  const next = chart[k + 1]
   if (next) note(next, `Work into the chains over the ${o.name.toLowerCase()} opening as if they were stitches. Later, sew the ${o.name.toLowerCase()}'s open end around the opening.`)
+  return true
+}
+
+/** Turn one sc at `i` into an inc (diff > 0) or two into a dec (diff < 0), if they're there; returns what's left to move. */
+function moveOne(ops: Op[], i: number, diff: number): number {
+  if (diff > 0 && ops[i] === 'sc') {
+    ops[i] = 'inc'
+    return diff - 1
+  }
+  if (diff < 0 && ops[i] === 'sc' && ops[i + 1] === 'sc') {
+    ops.splice(i, 2, 'dec')
+    return diff + 1
+  }
+  return diff
 }
 
 function note(r: ChartRound, text: string) {

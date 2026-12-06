@@ -47,6 +47,23 @@ describe('openings', () => {
     expect(r.ops.filter((o) => o === 'inc')).toHaveLength(6)
   })
 
+  it('two openings in one round (two legs), each its own slot', () => {
+    const chart = chartRounds([6, 12, 18, 24, 30, 36, 36], [], SW, RH)
+    const out = finishChart(chart, [], [{ round: 6, u: 0.25, size: 4, name: 'Leg' }, { round: 6, u: 0.75, size: 4, name: 'Leg' }], SW, RH)
+    const r = out[6]
+    expect(r.text).toBe('sc 7, ch 4 (skip 4), sc 14, ch 4 (skip 4), sc 7')
+    expect(stitchesMade(r.ops)).toBe(36)
+  })
+
+  it('in a round that is mostly increases, the ones under the slot move to wherever there is room', () => {
+    const chart = chartRounds([6, 12, 18, 30], [], SW, RH)
+    const out = finishChart(chart, [], [{ round: 3, u: 0.8, size: 3, name: 'Leg' }], SW, RH)
+    const r = out[3]
+    expect(r.ops.filter((o) => o === 'ch')).toHaveLength(3)
+    expect(stitchesUsed(r.ops)).toBe(18)
+    expect(stitchesMade(r.ops)).toBe(30)
+  })
+
   it('a hole too big for the round just gets a note', () => {
     const chart = chartRounds([6, 12, 18], [], SW, RH)
     const out = finishChart(chart, [], [{ round: 1, u: 0.5, size: 20, name: 'Head' }], SW, RH)

@@ -22,6 +22,8 @@ import { closeOff, DEFAULT_GAUGE, tidyCounts, type Gauge, type PatternPiece, typ
 import type { MeshData } from './slice'
 import { stitchCountsFromCircumferences } from './stitches'
 
+/** A hole at the far end at least this share of the way round the piece's widest round is the whole end (a head on the body), not a hole in it (an ear). */
+const END_HOLE = 0.4
 /** A piece needs at least this many rounds to be worth crocheting. */
 const MIN_ROUNDS = 2
 
@@ -63,8 +65,9 @@ export function patternFromParts(shapes: PieceShape[], grouping: PartGrouping, g
       continue
     }
     let open = p.parent >= 0 && info[p.id].hasOpenEnd
-    // A piece sewn on right at the far end (a head on top of the body): leave the end open for it.
-    const atEnd = open ? undefined : measured.holes.find((h) => h.round >= circs.length - 2)
+    // A piece sewn on over the whole far end (a head on top of the body): leave
+    // the end open for it. (Not a small piece that's just near the end, like an ear.)
+    const atEnd = open ? undefined : measured.holes.find((h) => h.round >= circs.length - 2 && h.size >= END_HOLE * Math.max(...circs))
     if (atEnd) open = true
     let counts = stitchCountsFromCircumferences(circs, gauge.stitchWidth)
     if (tidy) counts = tidyCounts(counts)
@@ -442,34 +445,89 @@ function facesOutward(mesh: MeshData): boolean {
 }
 
 /**
- * Guess a name for each part from where it sits (the body is the biggest;
- * the model stands with +Y up and faces +Z, as the AI makes them).
+ * Guess a name for each part from where it sits on the whole toy (which
+ * stands with +Y up and faces +Z, as the AI makes them).
+ *
+ * Parts that come in mirror pairs (left and right) are named by height: ears
+ * up top, arms in the middle, legs at the bottom; with two pairs of legs,
+ * the front pair and the back pair. A single big part on top is the head,
+ * one at the back the tail. Parts on the head: ears on top, a snout in front.
  */
-function nameParts(grouping: PartGrouping, info: PieceShape[]): string[] {
+export function nameParts(grouping: PartGrouping, info: PieceShape[]): string[] {
   const { parts } = grouping
   const names = parts.map(() => 'Piece')
   names[0] = 'Body'
-  const main = info[0]
-  const height = main.max[1] - main.min[1] || 1
-  const width = main.max[0] - main.min[0] || 1
-  const depth = main.max[2] - main.min[2] || 1
-  const order = [...parts].sort((a, b) => depthOf(parts, a.id) - depthOf(parts, b.id))
+  // The whole toy's size.
+  const min = [Infinity, Infinity, Infinity]
+  const max = [-Infinity, -Infinity, -Infinity]
+  for (const p of parts) {
+    if (p.area === 0) continue
+    for (let j = 0; j < 3; j++) {
+      min[j] = Math.min(min[j], info[p.id].min[j])
+      max[j] = Math.max(max[j], info[p.id].max[j])
+    }
+  }
+  const size = [0, 1, 2].map((j) => max[j] - min[j] || 1)
+  const midX = info[0].center[0]
+  const height = (id: number) => (info[id].center[1] - min[1]) / size[1] // 0 = bottom, 1 = top
+  const live = parts.filter((p) => p.id !== 0 && p.area > 0)
+
+  // Mirror pairs: same parent, on opposite sides, at about the same height and depth, about the same size.
+  const twin = new Map<number, number>()
+  const byCloseness: [number, number, number][] = []
+  for (const a of live)
+    for (const b of live) {
+      if (b.id <= a.id || a.parent !== b.parent) continue
+      const ca = info[a.id].center, cb = info[b.id].center
+      const sides = (ca[0] - midX) * (cb[0] - midX) < 0
+      const off = Math.hypot((ca[0] - midX) + (cb[0] - midX), (ca[1] - cb[1]) * 1, ca[2] - cb[2]) / Math.hypot(...size)
+      const areas = Math.max(a.area, b.area) / Math.min(a.area, b.area)
+      if (sides && off < MIRROR && areas < 2) byCloseness.push([off, a.id, b.id])
+    }
+  byCloseness.sort((x, y) => x[0] - y[0])
+  for (const [, a, b] of byCloseness)
+    if (!twin.has(a) && !twin.has(b)) {
+      twin.set(a, b)
+      twin.set(b, a)
+    }
+
+  const order = [...live].sort((a, b) => depthOf(parts, a.id) - depthOf(parts, b.id))
   for (const p of order) {
-    if (p.id === 0 || p.area === 0) continue
     const c = info[p.id].center
     const par = info[p.parent]
-    if (p.parent === 0) {
-      if (c[1] > main.max[1] - 0.3 * height && p.area > 0.15 * parts[0].area) names[p.id] = 'Head'
-      else if (c[1] < main.min[1] + 0.3 * height) names[p.id] = 'Leg'
-      else if (c[2] < main.center[2] - 0.25 * depth && Math.abs(c[0] - main.center[0]) < 0.2 * width) names[p.id] = 'Tail'
-      else if (Math.abs(c[0] - main.center[0]) > 0.25 * width) names[p.id] = 'Arm'
-    } else if (names[p.parent] === 'Head') {
-      if (c[1] > par.center[1] + 0.2 * (par.max[1] - par.min[1])) names[p.id] = 'Ear'
-      else if (c[2] > par.center[2]) names[p.id] = 'Snout'
+    if (names[p.parent] === 'Head') {
+      const top = c[1] > par.center[1] + 0.2 * (par.max[1] - par.min[1])
+      names[p.id] = top ? 'Ear' : c[2] > par.center[2] ? 'Snout' : 'Piece'
+      continue
+    }
+    const h = height(p.id)
+    if (twin.has(p.id)) {
+      names[p.id] = h > 0.6 ? 'Ear' : h < 0.3 ? 'Leg' : 'Arm'
+      continue
+    }
+    const central = Math.abs(c[0] - midX) < 0.2 * size[0]
+    if (h > 0.55 && central && p.area > 0.1 * parts[0].area) names[p.id] = 'Head'
+    else if (central && c[2] < info[0].center[2] - 0.25 * size[2]) names[p.id] = 'Tail'
+    else if (h < 0.3) names[p.id] = 'Leg'
+    else if (h > 0.6) names[p.id] = 'Ear'
+    else if (!central) names[p.id] = 'Arm'
+  }
+  // Two pairs of legs (an animal on all fours): the front pair and the back pair.
+  const legPairs = order.filter((p) => names[p.id] === 'Leg' && twin.has(p.id) && p.id < twin.get(p.id)!)
+  if (legPairs.length >= 2) {
+    const z = (id: number) => (info[id].center[2] + info[twin.get(id)!].center[2]) / 2
+    const front = legPairs.reduce((a, b) => (z(b.id) > z(a.id) ? b : a))
+    for (const p of legPairs) {
+      const name = p === front ? 'Front leg' : 'Back leg'
+      names[p.id] = name
+      names[twin.get(p.id)!] = name
     }
   }
   return names
 }
+
+/** Two parts are a mirror pair if, flipped left to right, they land within this share of the toy's size of each other. */
+const MIRROR = 0.15
 
 function depthOf(parts: PartGrouping['parts'], id: number): number {
   let d = 0

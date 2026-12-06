@@ -88,6 +88,10 @@ const MIN_EXTEND = 0.1
 const SNAP = -0.6
 /** A part shorter than this times its cut radius is just a bump. */
 const BUMP = 0.5
+/** A piece sticking out less than this times its cut radius... */
+const SHALLOW = 2
+/** ...joined on by a ring more than this fraction of the way round the toy, is a slice of the body, not a part. */
+const WIDE_JOIN = 0.4
 /** Parts smaller than this fraction of the total area are too small to crochet. */
 const TINY_AREA = 0.005
 /** No piece can be more than this fraction of the whole toy. */
@@ -506,6 +510,9 @@ export function suggestCuts(pm: PartModel): Cut[] {
   if (wrapKids.length > 1) skip.add(wrapKids.reduce((a, b) => (pieces[b.id].maxLen > pieces[a.id].maxLen ? b : a)).id)
 
   // --- 5. Redo each branch from its own tip and move the cut onto the crease. ---
+  // (How big the toy is round, roughly, to tell parts from slices of the body:
+  // a ball of the same surface area is this far round.)
+  const girth = Math.sqrt(Math.PI * pm.totalArea)
   const depth = (s: Segment): number => (s.parent < 0 ? 0 : 1 + depth(segments[s.parent]))
   const confirmed = new Set<number>()
   const cuts: Cut[] = []
@@ -515,6 +522,10 @@ export function suggestCuts(pm: PartModel): Cut[] {
     let found = placeCut(pm, vertSeg, segments, s, confirmed)
     if (found) found = placeCut(pm, vertSeg, segments, s, confirmed, 1.25 * found.distance) ?? found
     if (!found || found.distance < BUMP * found.radius) continue // no crease, or a short wide bump
+    // A slice off the body's surface (the front of a face) rather than a part
+    // sticking out of it: barely sticks out, and joined on by a ring most of
+    // the way round the body. (A round ear sticks out as little, but on a small ring.)
+    if (found.distance < SHALLOW * found.radius && 2 * Math.PI * found.radius > WIDE_JOIN * girth) continue
     confirmed.add(s.id)
     cuts.push(found)
   }
