@@ -179,3 +179,34 @@ describe('openings and short rows in 3D', () => {
     expect(runs).toEqual(['scx12', 'hdcx2', 'short0x4', 'short1x4', 'hdcx10'])
   })
 })
+
+describe('over a filled-in hole', () => {
+  it('stitches go straight across instead of dipping into it', () => {
+    // A round of 24 whose ring dips inward over a quarter of the way round (a hole there).
+    const flat = fillRings([24], [], SW, RH)[0]
+    const n = flat.points.length / 3
+    const fake = new Uint16Array(n)
+    const points = [...flat.points]
+    for (let i = 0; i < n; i++) {
+      const u = i / n
+      if (u > 0.3 && u < 0.55) {
+        fake[i] = 1
+        for (const j of [0, 2]) points[i * 3 + j] *= 0.5 // pulled halfway in
+      }
+    }
+    const ring = { ...flat, points, fake }
+    const chart = chartRounds([24], [], SW, RH)
+    const lay = layoutStitches(chart, [ring], SW, RH)
+    const pos = lay.stitches.map((s) => s.pos)
+    const over = pos.map((_, j) => (j + 0.5) / 24).map((u) => u > 0.32 && u < 0.53)
+    const a = over.indexOf(true) - 1, b = over.lastIndexOf(true) + 1
+    // Every stitch over the hole is on the straight line between the stitches either side.
+    for (let j = a + 1; j < b; j++) {
+      const t = (j - a) / (b - a)
+      for (let q = 0; q < 3; q++) expect(pos[j][q]).toBeCloseTo(pos[a][q] + t * (pos[b][q] - pos[a][q]), 6)
+    }
+    // ...which is well outside the dip.
+    const r = (p: number[]) => Math.hypot(p[0], p[2])
+    expect(r(pos[Math.round((a + b) / 2)])).toBeGreaterThan(0.6 * r(pos[0]))
+  })
+})

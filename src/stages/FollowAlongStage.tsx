@@ -230,9 +230,10 @@ const LATEST = new Color('#5a1f33')
 function StitchView({ layout, fit, round, madeInRound, gauge }: { layout: Layout; fit: Layout; round: number; madeInRound: number; gauge: Gauge }) {
   const { stitches, roundStart, rounds } = layout
   const doneCount = roundStart[round]
-  // Stitches made in this round so far: everything up to the last made step.
+  // The stitches made so far in this round, step by step (short-row stitches
+  // are stored after the round's own, so it isn't one stretch of numbers).
   const steps = rounds[round]
-  const nowEnd = madeInRound === 0 ? doneCount : Math.max(...steps[madeInRound - 1].made) + 1
+  const nowMade = useMemo(() => steps.slice(0, madeInRound).flatMap((s) => s.made), [steps, madeInRound])
   const latest = madeInRound < steps.length ? steps[madeInRound - 1]?.made ?? [] : []
   return (
     <Canvas camera={{ fov: 40 }}>
@@ -240,8 +241,8 @@ function StitchView({ layout, fit, round, madeInRound, gauge }: { layout: Layout
       <directionalLight position={[3, 4, 5]} intensity={1.1} />
       <directionalLight position={[-4, -2, -3]} intensity={0.4} />
       <Fit layout={fit} />
-      <Loops stitches={stitches} from={0} to={doneCount} color={DONE} opacity={0.35} gauge={gauge} />
-      <Loops stitches={stitches} from={doneCount} to={nowEnd} color={NOW} opacity={1} gauge={gauge} highlight={latest} />
+      <Loops stitches={stitches} ids={doneIds(doneCount)} color={DONE} opacity={0.35} gauge={gauge} />
+      <Loops stitches={stitches} ids={nowMade} color={NOW} opacity={1} gauge={gauge} highlight={latest} />
     </Canvas>
   )
 }
@@ -267,8 +268,19 @@ const loopGeometry = new TorusGeometry(1, 0.32, 8, 20)
 const basis = new Matrix4()
 
 /** Stitches `from`..`to` drawn as flattened yarn loops lying on the fabric. */
-function Loops({ stitches, from, to, color, opacity, gauge, highlight = [] }: {
-  stitches: Stitch[]; from: number; to: number; color: Color; opacity: number; gauge: Gauge; highlight?: number[]
+/** 0, 1, ... n-1 (the stitches of every round before this one), kept so it's the same list each time. */
+const doneLists = new Map<number, number[]>()
+function doneIds(n: number): number[] {
+  let l = doneLists.get(n)
+  if (!l) {
+    if (doneLists.size > 200) doneLists.clear()
+    doneLists.set(n, (l = Array.from({ length: n }, (_, i) => i)))
+  }
+  return l
+}
+
+function Loops({ stitches, ids, color, opacity, gauge, highlight = [] }: {
+  stitches: Stitch[]; ids: number[]; color: Color; opacity: number; gauge: Gauge; highlight?: number[]
 }) {
   const ref = useRef<InstancedMesh>(null)
   const max = stitches.length
@@ -279,7 +291,7 @@ function Loops({ stitches, from, to, color, opacity, gauge, highlight = [] }: {
     // Make the color list now, so the material is built with per-stitch colors even while empty.
     if (!mesh.instanceColor) mesh.setColorAt(0, color)
     let n = 0
-    for (let i = from; i < to; i++) {
+    for (const i of ids) {
       const s = stitches[i]
       const t = s.tangent, g = s.growth
       // Across the fabric (the third direction, out of the surface).
@@ -304,7 +316,7 @@ function Loops({ stitches, from, to, color, opacity, gauge, highlight = [] }: {
     mesh.instanceMatrix.needsUpdate = true
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
     mesh.computeBoundingSphere()
-  }, [stitches, from, to, color, gauge, highlight])
+  }, [stitches, ids, color, gauge, highlight])
   return (
     <instancedMesh ref={ref} args={[loopGeometry, undefined, Math.max(1, max)]} frustumCulled={false}>
       <meshStandardMaterial roughness={0.85} transparent={opacity < 1} opacity={opacity} depthWrite={opacity >= 1} />

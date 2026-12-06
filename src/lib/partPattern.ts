@@ -391,26 +391,55 @@ function measureRings(shape: PieceShape, rowHeight: number, stitchWidth: number,
   return { lens, rings, holes: holesOn(shape, mesh, d, ringLevels, rings), trueRings: levels.filter((L) => L <= total - 0.25 * rowHeight).length }
 }
 
-/** Where each filled-in hole is among the rounds. */
+/**
+ * Where each filled-in hole is among the rounds: the round that runs across
+ * it the longest way, and the middle of where it does. (Not the round nearest
+ * the hole's middle point: that point is the tip of the made-up surface
+ * filling the hole, which can sit well inside the piece.)
+ */
 function holesOn(shape: PieceShape, mesh: MeshData, d: ArrayLike<number>, levels: number[], rings: (Ring | null)[]): Measured['holes'] {
   const p = mesh.positions
   const out: Measured['holes'] = []
   for (const h of shape.holes) {
     if (h.part < 0 || !Number.isFinite(d[h.center])) continue
-    // The round whose level is nearest the middle of the hole.
+    let size = 0
+    for (const [a, b] of h.edges) size += Math.hypot(p[a * 3] - p[b * 3], p[a * 3 + 1] - p[b * 3 + 1], p[a * 3 + 2] - p[b * 3 + 2])
+    size *= 0.9 // (the edge zig-zags along triangle edges, so it measures about a tenth too long)
+    const id = h.center - shape.realPoints + 1
+    let best: { round: number; across: number; u: number } | null = null
+    rings.forEach((ring, k) => {
+      if (!ring?.fake) return
+      // The stretch of this ring over the hole: how long, and its middle (going round, so averaged as an angle).
+      let across = 0, cx = 0, cy = 0
+      const m = ring.fake.length
+      for (let j = 0; j < m; j++) {
+        if (ring.fake[j] !== id) continue
+        const len = (j + 1 < m ? ring.cum[j + 1] : ring.length) - ring.cum[j]
+        const a = (2 * Math.PI * (ring.cum[j] + len / 2)) / ring.length
+        across += len
+        cx += len * Math.cos(a)
+        cy += len * Math.sin(a)
+      }
+      if (across > 0 && (!best || across > best.across)) {
+        const a = Math.atan2(cy, cx)
+        best = { round: k, across, u: (((a / (2 * Math.PI)) % 1) + 1) % 1 }
+      }
+    })
+    if (best) {
+      const b = best as { round: number; across: number; u: number }
+      out.push({ round: b.round, u: b.u, size, part: h.part })
+      continue
+    }
+    // No round runs across it (it's between two): the nearest round, at the point nearest it.
     let round = 0
     for (let k = 1; k < levels.length; k++) if (Math.abs(levels[k] - d[h.center]) < Math.abs(levels[round] - d[h.center])) round = k
     const ring = rings[round]
     if (!ring) continue
-    let size = 0
-    for (const [a, b] of h.edges) size += Math.hypot(p[a * 3] - p[b * 3], p[a * 3 + 1] - p[b * 3 + 1], p[a * 3 + 2] - p[b * 3 + 2])
-    // (The edge zig-zags along triangle edges, so it measures about a tenth too long.)
     const c = [p[h.center * 3], p[h.center * 3 + 1], p[h.center * 3 + 2]]
-    out.push({ round, u: nearestFraction(ring, c), size: size * 0.9, part: h.part })
+    out.push({ round, u: nearestFraction(ring, c), size, part: h.part })
   }
   return out
 }
-
 
 /**
  * Where the rounds start (the seam, where the stitch marker goes): at the

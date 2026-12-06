@@ -7,7 +7,7 @@
 // pattern with no model at all) get a circle of the right size, one round
 // further on from the round before.
 
-import { nearestFraction, pointAt, type ChartRound, type Op, type Ring, type Tall } from './chart'
+import { fakeAt, nearestFraction, pointAt, type ChartRound, type Op, type Ring, type Tall } from './chart'
 import { opLabel, TALL_HEIGHT } from './finish'
 
 export type Vec3 = [number, number, number]
@@ -85,6 +85,11 @@ export function layoutStitches(chart: ChartRound[], rings: (Ring | null)[], stit
       if (len(growth) < 1e-9) growth = anyPerpendicular(tangent)
       stitches.push({ round: k, pos, tangent: tangent as Vec3, growth: norm(growth) as Vec3, width: ring.length / r.count, parents: [], height: 1 })
     }
+    // Over a filled-in hole (where a piece is sewn on) the ring follows a
+    // made-up surface that dips into the hole; real fabric (and chains over an
+    // opening) goes straight across, so put those stitches on a straight line
+    // between the real ones either side.
+    bridgeHoles(stitches, first, r.count, (j) => fakeAt(ring, (j + 0.5) / r.count))
     // Hand out the made stitches to the steps in order: an inc makes 2, the rest make 1.
     // Each step also works into the next 1 (sc, inc, ch) or 2 (dec) stitches of
     // the round before; a chain is NOT joined to them (that leaves the opening).
@@ -143,6 +148,41 @@ export function layoutStitches(chart: ChartRound[], rings: (Ring | null)[], stit
   const center: Vec3 = stitches.length ? [0, 1, 2].map((j) => (min[j] + max[j]) / 2) as Vec3 : [0, 0, 0]
   const radius = stitches.length ? Math.max(0.5, len(sub(max, min)) / 2) : 1
   return { stitches, rounds, roundStart, center, radius }
+}
+
+/**
+ * Stitches first..first+count-1 go round a ring; those where `fake(j)` (over a
+ * filled-in hole) are moved onto straight lines between the nearest real
+ * stitches either side (going round).
+ */
+function bridgeHoles(stitches: Stitch[], first: number, count: number, fake: (j: number) => boolean) {
+  const isFake = Array.from({ length: count }, (_, j) => fake(j))
+  if (!isFake.some(Boolean) || isFake.every(Boolean)) return
+  for (let j = 0; j < count; j++) {
+    if (!isFake[j]) continue
+    // The run of fake stitches this one is in, and the real ones either side.
+    let a = j
+    while (isFake[(a - 1 + count) % count]) a = (a - 1 + count) % count
+    let b = j
+    while (isFake[(b + 1) % count]) b = (b + 1) % count
+    const before = (a - 1 + count) % count
+    const after = (b + 1) % count
+    const run = ((b - a + count) % count) + 1
+    const P = stitches[first + before].pos, Q = stitches[first + after].pos
+    for (let i = 0; i < run; i++) {
+      const t = (i + 1) / (run + 1)
+      const s = stitches[first + ((a + i) % count)]
+      s.pos = [P[0] + t * (Q[0] - P[0]), P[1] + t * (Q[1] - P[1]), P[2] + t * (Q[2] - P[2])]
+      const dir = norm(sub(Q, P))
+      if (len(dir) > 0) {
+        s.tangent = dir as Vec3
+        let g = sub(s.growth, scale(dir, dot(s.growth, dir)))
+        if (len(g) < 1e-9) g = anyPerpendicular(dir)
+        s.growth = norm(g) as Vec3
+      }
+      isFake[(a + i) % count] = false
+    }
+  }
 }
 
 /**
