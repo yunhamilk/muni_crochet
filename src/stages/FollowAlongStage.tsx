@@ -6,20 +6,20 @@
 // current round is highlighted, and rounds still to come are hidden. "Play"
 // builds it stitch by stitch up to a round you choose.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useThree } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import { Color, InstancedMesh, Matrix4, TorusGeometry } from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import { chartPattern, chartRounds } from '../lib/chart'
-import { layoutStitches, stepRuns, type Layout, type Stitch } from '../lib/followAlong'
+import { layoutStitches, stepRuns, stuff, type Layout, type Stitch } from '../lib/followAlong'
 import type { Gauge } from '../lib/pieces'
 import { formatRound } from '../lib/stitches'
 import type { Piece } from './PatternStage'
 import { guidesFor, StitchGuide } from './StitchGuide'
 
-/** A plain ball (6, 12, 18, 24 ×3, 18, 12, 6) to try Follow Along without making a model. */
-const SAMPLE_COUNTS = [6, 12, 18, 24, 24, 24, 18, 12, 6]
+/** The standard amigurumi ball (up to 36, six plain rounds, back down) to try Follow Along without making a model. */
+const SAMPLE_COUNTS = [6, 12, 18, 24, 30, 36, 36, 36, 36, 36, 36, 36, 30, 24, 18, 12, 6]
 
 /** How far along: the current round, and how many of its steps are done (null = show the whole round). */
 interface Progress {
@@ -74,6 +74,10 @@ function FollowPiece({ piece, gauge, picker }: { piece: Piece; gauge: Gauge; pic
   const [playing, setPlaying] = useState(false)
   const [target, setTarget] = useState(Math.min(total, 3))
   const [speed, setSpeed] = useState(6) // steps per second
+  // How firmly it's stuffed (0–100). The simulation lags a little behind the slider so dragging stays smooth.
+  const [stuffing, setStuffing] = useState(0)
+  const stuffingNow = useDeferredValue(stuffing)
+  const stuffed = useMemo(() => stuff(layout, stuffingNow / 100, gauge.rowHeight, piece.open), [layout, stuffingNow, gauge.rowHeight, piece.open])
 
   const { round } = progress
   const steps = layout.rounds[round]
@@ -171,7 +175,7 @@ function FollowPiece({ piece, gauge, picker }: { piece: Piece; gauge: Gauge; pic
 
       <section className="follow-right">
         <div className="view">
-          <StitchView layout={layout} round={round} madeInRound={madeInRound} gauge={gauge} />
+          <StitchView layout={stuffed} fit={layout} round={round} madeInRound={madeInRound} gauge={gauge} />
         </div>
         <div className="follow-controls">
           <div className="row">
@@ -190,6 +194,10 @@ function FollowPiece({ piece, gauge, picker }: { piece: Piece; gauge: Gauge; pic
             <input type="range" min={1} max={30} value={speed} onChange={(e) => setSpeed(Number(e.target.value))} />
             {speed} stitches/second
           </label>
+          <label className="row small" title="Unstuffed, a piece is only as round as its stitches make it. Stuffing pushes it out.">Stuffing
+            <input type="range" min={0} max={100} value={stuffing} onChange={(e) => setStuffing(Number(e.target.value))} />
+            {stuffing === 0 ? 'none (as it comes off the hook)' : stuffing < 40 ? 'light' : stuffing < 75 ? 'medium' : 'firm'}
+          </label>
           <p className="hint">
             <span className="key done-key" /> done · <span className="key now-key" /> this round · rounds still to come are hidden. Drag to turn the piece.
           </p>
@@ -204,7 +212,7 @@ const NOW = new Color('#c76b86')
 const LATEST = new Color('#5a1f33')
 
 /** Every stitch as a little loop of yarn. */
-function StitchView({ layout, round, madeInRound, gauge }: { layout: Layout; round: number; madeInRound: number; gauge: Gauge }) {
+function StitchView({ layout, fit, round, madeInRound, gauge }: { layout: Layout; fit: Layout; round: number; madeInRound: number; gauge: Gauge }) {
   const { stitches, roundStart, rounds } = layout
   const doneCount = roundStart[round]
   // Stitches made in this round so far: everything up to the last made step.
@@ -216,7 +224,7 @@ function StitchView({ layout, round, madeInRound, gauge }: { layout: Layout; rou
       <ambientLight intensity={0.7} />
       <directionalLight position={[3, 4, 5]} intensity={1.1} />
       <directionalLight position={[-4, -2, -3]} intensity={0.4} />
-      <Fit layout={layout} />
+      <Fit layout={fit} />
       <Loops stitches={stitches} from={0} to={doneCount} color={DONE} opacity={0.35} gauge={gauge} />
       <Loops stitches={stitches} from={doneCount} to={nowEnd} color={NOW} opacity={1} gauge={gauge} highlight={latest} />
     </Canvas>

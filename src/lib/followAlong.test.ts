@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { chartRounds } from './chart'
-import { fillRings, layoutStitches, ringAxis, ringCenter, stepRuns } from './followAlong'
+import { fillRings, layoutStitches, ringAxis, ringCenter, stepRuns, stuff, type Layout } from './followAlong'
 
 // The classic amigurumi ball: 6, 12, 18, 24, 24, 24, 18, 12, 6.
 const BALL = [6, 12, 18, 24, 24, 24, 18, 12, 6]
@@ -72,5 +72,70 @@ describe('reading a round out', () => {
     const runs = stepRuns(lay.rounds[1])
     expect(runs.map((r) => `${r.op}${r.count}`).join(' ')).toBe('sc1 inc1 '.repeat(6).trim())
     expect(runs[runs.length - 1].last).toBe(lay.rounds[1].length - 1)
+  })
+})
+
+describe('worked-into links', () => {
+  it('every stitch of the round before is worked into exactly once (twice for an inc)', () => {
+    const chart = chartRounds(BALL, [], SW, RH)
+    const lay = layoutStitches(chart, [], SW, RH)
+    for (let k = 1; k < BALL.length; k++) {
+      const uses = new Map<number, number>()
+      lay.rounds[k].forEach((step) => {
+        const parents = lay.stitches[step.made[0]].parents
+        expect(parents).toHaveLength(step.op === 'dec' ? 2 : 1)
+        for (const p of parents) {
+          expect(lay.stitches[p].round).toBe(k - 1)
+          uses.set(p, (uses.get(p) ?? 0) + 1)
+        }
+      })
+      // Each old stitch is used by one step (an inc is one step making 2 stitches).
+      expect(uses.size).toBe(BALL[k - 1])
+      for (const v of uses.values()) expect(v).toBe(1)
+    }
+    for (let i = 0; i < BALL[0]; i++) expect(lay.stitches[i].parents).toEqual([])
+  })
+})
+
+/** How far from round the piece is: spread of the stitches' distance from the middle, ÷ the average. */
+function unroundness(lay: Layout): number {
+  const c = [0, 0, 0]
+  for (const s of lay.stitches) for (let j = 0; j < 3; j++) c[j] += s.pos[j] / lay.stitches.length
+  const d = lay.stitches.map((s) => Math.hypot(s.pos[0] - c[0], s.pos[1] - c[1], s.pos[2] - c[2]))
+  const mean = d.reduce((a, b) => a + b, 0) / d.length
+  return Math.sqrt(d.reduce((a, b) => a + (b - mean) ** 2, 0) / d.length) / mean
+}
+
+describe('stuffing', () => {
+  const lay = layoutStitches(chartRounds(BALL, [], SW, RH), [], SW, RH)
+
+  it('no stuffing leaves the piece as it is', () => {
+    expect(stuff(lay, 0, RH)).toBe(lay)
+  })
+
+  it('turns the plain ball pattern from a drum into a ball', () => {
+    const before = unroundness(lay)
+    const after = unroundness(stuff(lay, 1, RH))
+    expect(after).toBeLessThan(before * 0.6)
+  })
+
+  it('more stuffing is rounder', () => {
+    expect(unroundness(stuff(lay, 1, RH))).toBeLessThan(unroundness(stuff(lay, 0.3, RH)))
+  })
+
+  it('the fabric barely stretches: no stitch moves much more than its own size away from a neighbor', () => {
+    const s = stuff(lay, 1, RH)
+    for (let i = 0; i < lay.stitches.length; i++)
+      for (const p of lay.stitches[i].parents) {
+        const d0 = Math.hypot(...lay.stitches[i].pos.map((x, j) => x - lay.stitches[p].pos[j]))
+        const d1 = Math.hypot(...s.stitches[i].pos.map((x, j) => x - s.stitches[p].pos[j]))
+        expect(d1).toBeLessThan(d0 * 1.2 + 1e-9)
+      }
+  })
+
+  it('stays in one piece: every stitch ends up near where it started', () => {
+    const s = stuff(lay, 1, RH)
+    for (let i = 0; i < lay.stitches.length; i++)
+      expect(Math.hypot(...s.stitches[i].pos.map((x, j) => x - lay.stitches[i].pos[j]))).toBeLessThan(lay.radius)
   })
 })

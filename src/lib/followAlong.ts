@@ -22,6 +22,8 @@ export interface Stitch {
   growth: Vec3
   /** Room each stitch has along its ring (ring length ÷ stitches). */
   width: number
+  /** The stitch(es) of the round before it was worked into (2 for a dec; none in round 1). */
+  parents: number[]
 }
 
 /** One thing to do in a round ("sc", "inc", "dec") and the stitches it makes. */
@@ -73,14 +75,23 @@ export function layoutStitches(chart: ChartRound[], rings: (Ring | null)[], stit
       let growth = sub(pos, from)
       growth = sub(growth, scale(tangent, dot(growth, tangent)))
       if (len(growth) < 1e-9) growth = anyPerpendicular(tangent)
-      stitches.push({ round: k, pos, tangent: tangent as Vec3, growth: norm(growth) as Vec3, width: ring.length / r.count })
+      stitches.push({ round: k, pos, tangent: tangent as Vec3, growth: norm(growth) as Vec3, width: ring.length / r.count, parents: [] })
     }
     // Hand out the made stitches to the steps in order: an inc makes 2, sc and dec make 1.
+    // Each step also works into the next 1 (sc, inc) or 2 (dec) stitches of the round before.
     let next = first
+    let into = k > 0 ? roundStart[k - 1] : 0
+    const prevEnd = first - 1
     rounds.push(r.ops.map((op) => {
       const n = op === 'inc' ? 2 : 1
       const made = Array.from({ length: n }, (_, i) => Math.min(first + r.count - 1, next + i))
       next += n
+      if (k > 0) {
+        const used = op === 'dec' ? [into, into + 1] : [into]
+        into += used.length
+        const parents = used.map((x) => Math.min(x, prevEnd))
+        for (const m of made) stitches[m].parents = parents
+      }
       return { op, made }
     }))
   })
@@ -209,6 +220,137 @@ export function stepRuns(steps: Step[]): { op: Op; count: number; first: number;
     } else runs.push({ op: s.op, count: 1, first: i, last: i })
   })
   return runs
+}
+
+// ---------------------------------------------------------------------------
+// Stuffing.
+//
+// Unstuffed, a piece is only as round as its stitches make it: six increases
+// a round lie flat, so a plain ball pattern comes out a drum (flat bottom,
+// straight sides, flat top). Stuffing pushes the fabric out until it's round.
+//
+// Here every stitch is tied to its neighbors in the round and to the
+// stitch(es) it was worked into, at the distance they start at. The stuffing
+// pushes every stitch outward, away from the inside of the fabric. The ties
+// barely stretch but bunch up easily (fabric gathers rather than stretching),
+// so a flat bottom domes out while the piece keeps its size.
+
+/** How stiff a tie is when stretched, and when squashed (fabric gathers easily). */
+const STRETCH = 1
+const SQUASH = 0.12
+/** Push from full stuffing, per stitch per step, as a share of a row height. */
+const PRESSURE = 0.03
+/** Steps of the simulation, and how far each moves things. */
+const STUFF_STEPS = 400
+const STEP = 0.2
+
+/**
+ * The piece stuffed: `amount` from 0 (as crocheted) to 1 (firmly stuffed).
+ * `open` pieces are left open at the last round (no drawstring there).
+ */
+export function stuff(layout: Layout, amount: number, rowHeight: number, open = false): Layout {
+  const { stitches, roundStart } = layout
+  const n = stitches.length
+  if (amount <= 0 || n === 0) return layout
+  const rounds = roundStart.length - 1
+  const x = new Float64Array(n * 3)
+  stitches.forEach((s, i) => x.set(s.pos, i * 3))
+  const at = (i: number) => [x[i * 3], x[i * 3 + 1], x[i * 3 + 2]]
+  // The ties: [a, b, rest length]. Next stitch in the round (wrapping round), and the stitch(es) worked into.
+  const ties: [number, number, number][] = []
+  const tie = (a: number, b: number) => ties.push([a, b, len(sub(at(a), at(b)))])
+  for (let k = 0; k < rounds; k++) {
+    const a = roundStart[k], b = roundStart[k + 1]
+    for (let i = a; i < b; i++) {
+      if (b - a > 1) tie(i, i + 1 < b ? i + 1 : a)
+      for (const p of stitches[i].parents) tie(i, p)
+    }
+  }
+  // The magic ring, and a closed piece's last round, are pulled shut round their middle.
+  const closers: { from: number; to: number; rest: number[] }[] = []
+  const closeRound = (k: number) => {
+    const a = roundStart[k], b = roundStart[k + 1]
+    const c = middle(a, b)
+    closers.push({ from: a, to: b, rest: Array.from({ length: b - a }, (_, j) => len(sub(at(a + j), c))) })
+  }
+  function middle(a: number, b: number) {
+    const c = [0, 0, 0]
+    for (let i = a; i < b; i++) for (let j = 0; j < 3; j++) c[j] += x[i * 3 + j] / (b - a)
+    return c
+  }
+  closeRound(0)
+  if (!open && rounds > 1) closeRound(rounds - 1)
+
+  // Which way is "out": the side of the fabric away from the middle of the piece, for most stitches.
+  const normalAt = (i: number) => {
+    const s = stitches[i]
+    const k = s.round
+    const a = roundStart[k], b = roundStart[k + 1]
+    const prev = i > a ? i - 1 : b - 1
+    const next = i + 1 < b ? i + 1 : a
+    const t = sub(at(next), at(prev))
+    const from = s.parents.length ? middleOf(s.parents) : middle(a, b)
+    const g = sub(at(i), from)
+    return norm(cross(t, g))
+  }
+  const middleOf = (ids: number[]) => {
+    const c = [0, 0, 0]
+    for (const i of ids) for (let j = 0; j < 3; j++) c[j] += x[i * 3 + j] / ids.length
+    return c
+  }
+  const center = middle(0, n)
+  let votes = 0
+  for (let i = 0; i < n; i++) votes += Math.sign(dot(normalAt(i), sub(at(i), center)))
+  const outward = votes >= 0 ? 1 : -1
+
+  const push = amount * PRESSURE * rowHeight
+  const f = new Float64Array(n * 3)
+  for (let step = 0; step < STUFF_STEPS; step++) {
+    f.fill(0)
+    for (let i = 0; i < n; i++) {
+      const nr = normalAt(i)
+      for (let j = 0; j < 3; j++) f[i * 3 + j] += outward * push * nr[j]
+    }
+    for (const [a, b, rest] of ties) {
+      const d = sub(at(b), at(a))
+      const L = len(d)
+      if (L < 1e-12) continue
+      const e = L - rest
+      const k = (e > 0 ? STRETCH : SQUASH) * e / L / 2
+      for (let j = 0; j < 3; j++) {
+        f[a * 3 + j] += k * d[j]
+        f[b * 3 + j] -= k * d[j]
+      }
+    }
+    for (const c of closers) {
+      const m = middle(c.from, c.to)
+      for (let i = c.from; i < c.to; i++) {
+        const d = sub(m, at(i))
+        const L = len(d)
+        if (L < 1e-12) continue
+        const e = L - c.rest[i - c.from]
+        const k = (e > 0 ? STRETCH : SQUASH) * e / L
+        for (let j = 0; j < 3; j++) f[i * 3 + j] += k * d[j]
+      }
+    }
+    for (let i = 0; i < n * 3; i++) x[i] += STEP * f[i]
+  }
+
+  // The stitches in their new places, facing the new way.
+  const moved: Stitch[] = stitches.map((s, i) => {
+    const k = s.round
+    const a = roundStart[k], b = roundStart[k + 1]
+    const prev = i > a ? i - 1 : b - 1
+    const next = i + 1 < b ? i + 1 : a
+    let tangent = b - a > 1 ? norm(sub(at(next), at(prev))) : s.tangent
+    if (!Number.isFinite(tangent[0])) tangent = s.tangent
+    const from = s.parents.length ? middleOf(s.parents) : middle(a, b)
+    let growth = sub(at(i), from)
+    growth = sub(growth, scale(tangent, dot(growth, tangent)))
+    if (len(growth) < 1e-9) growth = anyPerpendicular(tangent)
+    return { ...s, pos: at(i) as Vec3, tangent: tangent as Vec3, growth: norm(growth) as Vec3 }
+  })
+  return { ...layout, stitches: moved }
 }
 
 // ---------------------------------------------------------------------------
