@@ -13,6 +13,7 @@
 //   body is crocheted closed there and the pieces are sewn on top.
 
 import { buildTopology, geodesic, levelLengths, type Topology } from './geodesic'
+import { roundField } from './roundField'
 import type { PartGrouping } from './parts'
 import { NO_EDIT, stretchMesh, type Frame, type PieceEdit } from './pose'
 import { chartRounds, traceRings, type Ring } from './chart'
@@ -273,7 +274,10 @@ function measureRings(shape: PieceShape, rowHeight: number, edit: PieceEdit): Me
   if (shape.realPoints === 0) return null
   const mesh = stretchMesh(shape.mesh, shape.frame, edit)
   const topo = buildTopology(mesh)
-  const d = geodesic(topo, [shape.start])
+  // Where the rounds go: from the magic ring to the open edge (or, for a closed
+  // piece, to its farthest point), each round one single loop (see roundField.ts).
+  const walk = geodesic(topo, [shape.start])
+  const d = roundField(topo, shape.start, shape.hasOpenEnd ? shape.openEdge : [farthestOf(walk, shape.start)], walk)
   let total = 0
   if (shape.hasOpenEnd) {
     for (const v of shape.openEdge) total += d[v] / shape.openEdge.length // stop at the cut
@@ -286,15 +290,27 @@ function measureRings(shape: PieceShape, rowHeight: number, edit: PieceEdit): Me
   const seam = seamDirection(shape.frame.axis)
   const outward = facesOutward(mesh) ? 1 : -1
   if (!shape.hasOpenEnd) return { lens, rings: traceRings(topo, d, levels, seam, outward) }
-  // Rings past the nearest point of the open edge run off the piece and come
-  // out short. (The edge itself zig-zags along triangle edges, so it measures
-  // too long.) From there on, keep the size of the last full ring.
+  // Near a slanted open edge the rings bend to follow it and flare out (and
+  // the edge itself zig-zags along triangle edges, so it measures too long).
+  // From the round that first reaches the edge (by walking distance; the
+  // rounds' distances are averages of walking distance), keep the size of the
+  // last full ring.
   let near = Infinity
-  for (const v of shape.openEdge) near = Math.min(near, d[v])
+  for (const v of shape.openEdge) near = Math.min(near, walk[v])
   const lastFull = levelLengths(topo, d, [near * 0.999])[0]
   for (let k = 0; k < levels.length; k++) if (levels[k] > near) lens[k] = lastFull
-  const ringLevels = levels.map((L) => Math.min(L, near * 0.999))
+  // The rings themselves go all the way to the edge (each round is one loop,
+  // so they can't run off the piece), so Follow Along covers the whole piece.
+  // The last ring is the edge itself: keep it a hair inside, where it's a clean loop.
+  const ringLevels = levels.map((L) => Math.min(L, total - 0.25 * rowHeight))
   return { lens, rings: traceRings(topo, d, ringLevels, seam, outward) }
+}
+
+/** The point farthest away, given walking distances `d` from `start`. */
+function farthestOf(d: Float64Array, start: number): number {
+  let far = start
+  for (let v = 0; v < d.length; v++) if (Number.isFinite(d[v]) && d[v] > d[far]) far = v
+  return far
 }
 
 /**

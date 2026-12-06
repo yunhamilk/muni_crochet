@@ -1,0 +1,219 @@
+// Where the rounds go on a piece, without them ever splitting in two.
+//
+// The first idea was "a round is every point the same walking distance from
+// the magic ring" (geodesic.ts). On a smooth ball that's right. But on a
+// lumpy piece (a bunny's body with a hump on its back) the walking distance
+// has bumps of its own: a hump's top is farther than everything around it.
+// The points at one distance then form several separate loops (one round the
+// neck, a little one round the hump). A crochet round can't do that: it's one
+// strand going round once. Measuring added up both loops, while the 3D view
+// could only put the stitches on one of them, so the other was left as a hole.
+//
+// The fix: think of heat flowing in at the magic ring and out at the far end
+// (the open edge of a piece that's sewn on, or the last point of a closed
+// one). Once it settles, the temperature has no hot or cold spots in the
+// middle, only at the two ends (a "harmonic" field). So every temperature
+// is one single loop round the piece. Then the temperatures are renamed to
+// distances along the fabric, so rounds still sit one row height apart.
+
+import { geodesic, type Topology } from './geodesic'
+
+/** Bins used to turn temperatures into distances. */
+const BINS = 256
+
+/**
+ * A distance-like value on every point of the piece, for where the rounds
+ * go: 0 at `start` (the magic ring), growing to the piece's length at `end`,
+ * and with every level one single loop. Unreachable points get Infinity.
+ * `walk` is the walking distance from `start`, if already worked out.
+ */
+export function roundField(topo: Topology, start: number, end: number[], walk?: Float64Array): Float64Array {
+  const n = topo.vertexCount
+  const d = walk ?? geodesic(topo, [start])
+  const ends = end.filter((v) => v !== start && Number.isFinite(d[v]))
+  if (ends.length === 0) return d
+  const u = harmonic(topo, [start], ends, d)
+
+  // How far apart neighboring temperatures are on the fabric. Inside each
+  // triangle the temperature changes at a steady rate (its slope), so two
+  // temperatures dT apart are dT ÷ slope apart there. Averaged along the ring
+  // (weighted by how much of the ring is in each triangle), that's how wide
+  // the strip between them is. Adding the widths up turns a temperature into
+  // a distance along the fabric (always growing, so rounds never bunch up).
+  const sumLen = new Float64Array(BINS)
+  const sumGap = new Float64Array(BINS)
+  const { index, positions: p } = topo
+  const pt = [0, 0, 0, 0, 0, 0]
+  for (let t = 0; t < index.length; t += 3) {
+    const v = [index[t], index[t + 1], index[t + 2]]
+    if (!v.every((q) => Number.isFinite(d[q]))) continue
+    const uv = [u[v[0]], u[v[1]], u[v[2]]]
+    const slope = gradientSize(p, v, uv)
+    if (!(slope > 1e-12)) continue
+    const lo = Math.min(...uv), hi = Math.max(...uv)
+    for (let k = Math.max(0, Math.ceil(lo * BINS - 0.5)); k < BINS && (k + 0.5) / BINS < hi; k++) {
+      const L = (k + 0.5) / BINS
+      let m = 0
+      for (let e = 0; e < 3 && m < 6; e++) {
+        const a = e, b = (e + 1) % 3
+        if ((uv[a] <= L && uv[b] > L) || (uv[b] <= L && uv[a] > L)) {
+          const f = (L - uv[a]) / (uv[b] - uv[a])
+          for (let j = 0; j < 3; j++) pt[m + j] = p[v[a] * 3 + j] + f * (p[v[b] * 3 + j] - p[v[a] * 3 + j])
+          m += 3
+        }
+      }
+      if (m !== 6) continue
+      const len = Math.hypot(pt[0] - pt[3], pt[1] - pt[4], pt[2] - pt[5])
+      sumLen[k] += len
+      sumGap[k] += len / slope
+    }
+  }
+  const us: number[] = [0]
+  const gs: number[] = [0]
+  for (let k = 0; k < BINS; k++) {
+    // Strip k runs from temperature k/BINS to (k+1)/BINS; its middle ring gives its width.
+    const width = sumLen[k] > 0 ? sumGap[k] / sumLen[k] / BINS : 0
+    us.push((k + 1) / BINS)
+    gs.push(gs[gs.length - 1] + Math.max(width, 1e-12))
+  }
+
+  const out = new Float64Array(n)
+  for (let v = 0; v < n; v++) {
+    if (!Number.isFinite(d[v])) {
+      out[v] = Infinity
+      continue
+    }
+    const x = u[v]
+    let i = 1
+    while (i < us.length - 1 && us[i] < x) i++
+    const f = us[i] > us[i - 1] ? (x - us[i - 1]) / (us[i] - us[i - 1]) : 0
+    out[v] = gs[i - 1] + Math.max(0, Math.min(1, f)) * (gs[i] - gs[i - 1])
+  }
+  return out
+}
+
+/**
+ * The settled temperature: 0 at `zero`, 1 at `one`, and everywhere else the
+ * weighted average of its neighbors. The weights are the usual cotangent ones
+ * (so it follows the shape, not the triangle sizes) but kept positive, which
+ * is what guarantees no hot or cold spots in the middle. Points that can't be
+ * reached (`d` is Infinity) are left at 0.
+ */
+export function harmonic(topo: Topology, zero: number[], one: number[], d: ArrayLike<number>): Float64Array {
+  const n = topo.vertexCount
+  const { adjStart, adjVert, index, positions: p } = topo
+  // Cotangent weight per edge, stored next to the adjacency lists.
+  const w = new Float64Array(adjVert.length)
+  const slot = (a: number, b: number) => {
+    for (let i = adjStart[a]; i < adjStart[a + 1]; i++) if (adjVert[i] === b) return i
+    return -1
+  }
+  for (let t = 0; t < index.length; t += 3) {
+    for (let k = 0; k < 3; k++) {
+      const o = index[t + k], a = index[t + ((k + 1) % 3)], b = index[t + ((k + 2) % 3)]
+      // The angle at o is opposite the edge a–b.
+      const ax = p[a * 3] - p[o * 3], ay = p[a * 3 + 1] - p[o * 3 + 1], az = p[a * 3 + 2] - p[o * 3 + 2]
+      const bx = p[b * 3] - p[o * 3], by = p[b * 3 + 1] - p[o * 3 + 1], bz = p[b * 3 + 2] - p[o * 3 + 2]
+      const dot = ax * bx + ay * by + az * bz
+      const cr = Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx)
+      if (cr < 1e-15) continue
+      const c = (0.5 * dot) / cr
+      const i = slot(a, b), j = slot(b, a)
+      if (i >= 0) w[i] += c
+      if (j >= 0) w[j] += c
+    }
+  }
+  let mean = 0
+  for (let i = 0; i < w.length; i++) mean += Math.abs(w[i]) / w.length
+  const floor = 1e-3 * (mean || 1)
+  for (let i = 0; i < w.length; i++) w[i] = Math.max(w[i], floor)
+
+  // Fixed points: the two ends, and anything unreachable.
+  const u = new Float64Array(n)
+  const fixed = new Uint8Array(n)
+  for (let v = 0; v < n; v++) if (!Number.isFinite(d[v])) fixed[v] = 1
+  for (const v of zero) fixed[v] = 1
+  for (const v of one) {
+    fixed[v] = 1
+    u[v] = 1
+  }
+  // Solve with conjugate gradients (the free points only), Jacobi-preconditioned.
+  const diag = new Float64Array(n)
+  for (let v = 0; v < n; v++) for (let i = adjStart[v]; i < adjStart[v + 1]; i++) diag[v] += w[i]
+  const Ax = (x: Float64Array, out: Float64Array) => {
+    for (let v = 0; v < n; v++) {
+      if (fixed[v]) {
+        out[v] = 0
+        continue
+      }
+      let s = diag[v] * x[v]
+      for (let i = adjStart[v]; i < adjStart[v + 1]; i++) {
+        const q = adjVert[i]
+        if (!fixed[q]) s -= w[i] * x[q]
+      }
+      out[v] = s
+    }
+  }
+  // Right-hand side: the pull of the fixed neighbors.
+  const r = new Float64Array(n)
+  for (let v = 0; v < n; v++) {
+    if (fixed[v]) continue
+    let s = 0
+    for (let i = adjStart[v]; i < adjStart[v + 1]; i++) if (fixed[adjVert[i]]) s += w[i] * u[adjVert[i]]
+    r[v] = s
+  }
+  // Start from the fixed values' simple guess (0), so x = free part of u.
+  const x = new Float64Array(n)
+  const z = new Float64Array(n)
+  const pdir = new Float64Array(n)
+  const Ap = new Float64Array(n)
+  for (let v = 0; v < n; v++) z[v] = fixed[v] || diag[v] === 0 ? 0 : r[v] / diag[v]
+  pdir.set(z)
+  let rz = 0
+  for (let v = 0; v < n; v++) rz += r[v] * z[v]
+  let r0 = 0
+  for (let v = 0; v < n; v++) r0 += r[v] * r[v]
+  const tol = 1e-20 * Math.max(r0, 1e-30)
+  for (let it = 0; it < 4 * n + 100 && rz > 0; it++) {
+    Ax(pdir, Ap)
+    let pAp = 0
+    for (let v = 0; v < n; v++) pAp += pdir[v] * Ap[v]
+    if (pAp <= 0) break
+    const alpha = rz / pAp
+    let rr = 0
+    for (let v = 0; v < n; v++) {
+      x[v] += alpha * pdir[v]
+      r[v] -= alpha * Ap[v]
+      rr += r[v] * r[v]
+    }
+    if (rr < tol) break
+    let rzNew = 0
+    for (let v = 0; v < n; v++) {
+      z[v] = fixed[v] || diag[v] === 0 ? 0 : r[v] / diag[v]
+      rzNew += r[v] * z[v]
+    }
+    const beta = rzNew / rz
+    rz = rzNew
+    for (let v = 0; v < n; v++) pdir[v] = z[v] + beta * pdir[v]
+  }
+  for (let v = 0; v < n; v++) if (!fixed[v]) u[v] = Math.max(0, Math.min(1, x[v]))
+  return u
+}
+
+/** How steeply `u` changes across the triangle `v` (the size of its gradient). */
+function gradientSize(p: Float64Array, v: number[], u: number[]): number {
+  const P = (i: number) => [p[v[i] * 3], p[v[i] * 3 + 1], p[v[i] * 3 + 2]]
+  const a = P(0), b = P(1), c = P(2)
+  const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
+  const e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]]
+  // In the triangle's own 2D frame: x along e1, y across.
+  const l1 = Math.hypot(e1[0], e1[1], e1[2])
+  if (l1 < 1e-15) return 0
+  const x2 = (e1[0] * e2[0] + e1[1] * e2[1] + e1[2] * e2[2]) / l1
+  const y2 = Math.sqrt(Math.max(0, e2[0] ** 2 + e2[1] ** 2 + e2[2] ** 2 - x2 * x2))
+  if (y2 < 1e-15) return 0
+  // u = u0 + gx·x + gy·y through the three corners.
+  const gx = (u[1] - u[0]) / l1
+  const gy = (u[2] - u[0] - gx * x2) / y2
+  return Math.hypot(gx, gy)
+}
