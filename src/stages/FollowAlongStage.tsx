@@ -2,14 +2,14 @@
 //
 // Left: what to do in this round ("Rnd 3: (sc, inc) x6 (18)"), broken into
 // steps, with an animated picture of each stitch it uses.
-// Right: the piece in 3D. Rounds already done are grey and see-through, the
+// Right: the piece in 3D, every stitch drawn in yarn. Rounds already done are grey, the
 // current round is highlighted, and rounds still to come are hidden. "Play"
 // builds it stitch by stitch up to a round you choose.
 
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useThree } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
-import { Color, InstancedMesh, Matrix4, TorusGeometry } from 'three'
+import { Color, DoubleSide, InstancedMesh, Matrix4 } from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import { chartPattern, chartRounds, type Op, type Tall } from '../lib/chart'
 import { layoutStitches, stepRuns, stuff, type Layout, type Run, type Stitch } from '../lib/followAlong'
@@ -17,6 +17,7 @@ import type { Gauge } from '../lib/pieces'
 import { formatRound } from '../lib/stitches'
 import type { Piece } from './PatternStage'
 import { guidesFor, StitchGuide, type GuideKind } from './StitchGuide'
+import { plyTexture, STITCH_SHAPES, stitchGeometry, type StitchShape } from './yarnStitches'
 
 /** The standard amigurumi ball (up to 36, six plain rounds, back down) to try Follow Along without making a model. */
 const SAMPLE_COUNTS = [6, 12, 18, 24, 30, 36, 36, 36, 36, 36, 36, 36, 30, 24, 18, 12, 6]
@@ -222,11 +223,11 @@ function FollowPiece({ piece, gauge, picker }: { piece: Piece; gauge: Gauge; pic
   )
 }
 
-const DONE = new Color('#b3aaa5')
+const DONE = new Color('#cdc4be')
 const NOW = new Color('#c76b86')
 const LATEST = new Color('#5a1f33')
 
-/** Every stitch as a little loop of yarn. */
+/** Every stitch drawn in yarn. */
 function StitchView({ layout, fit, round, madeInRound, gauge }: { layout: Layout; fit: Layout; round: number; madeInRound: number; gauge: Gauge }) {
   const { stitches, roundStart, rounds } = layout
   const doneCount = roundStart[round]
@@ -235,14 +236,15 @@ function StitchView({ layout, fit, round, madeInRound, gauge }: { layout: Layout
   const steps = rounds[round]
   const nowMade = useMemo(() => steps.slice(0, madeInRound).flatMap((s) => s.made), [steps, madeInRound])
   const latest = madeInRound < steps.length ? steps[madeInRound - 1]?.made ?? [] : []
+  const out = useMemo(() => outwardSign(stitches, layout.center), [stitches, layout.center])
   return (
     <Canvas camera={{ fov: 40 }}>
-      <ambientLight intensity={0.7} />
-      <directionalLight position={[3, 4, 5]} intensity={1.1} />
-      <directionalLight position={[-4, -2, -3]} intensity={0.4} />
+      <hemisphereLight args={['#fffaf5', '#d9c9c0', 0.9]} />
+      <directionalLight position={[3, 4, 5]} intensity={1.3} />
+      <directionalLight position={[-4, -2, -3]} intensity={0.35} />
       <Fit layout={fit} />
-      <Loops stitches={stitches} ids={doneIds(doneCount)} color={DONE} opacity={0.35} gauge={gauge} />
-      <Loops stitches={stitches} ids={nowMade} color={NOW} opacity={1} gauge={gauge} highlight={latest} />
+      <Yarn stitches={stitches} ids={doneIds(doneCount)} color={DONE} gauge={gauge} out={out} />
+      <Yarn stitches={stitches} ids={nowMade} color={NOW} gauge={gauge} out={out} highlight={latest} />
     </Canvas>
   )
 }
@@ -264,10 +266,8 @@ function Fit({ layout }: { layout: Layout }) {
   return <OrbitControls ref={controls} makeDefault />
 }
 
-const loopGeometry = new TorusGeometry(1, 0.32, 8, 20)
 const basis = new Matrix4()
 
-/** Stitches `from`..`to` drawn as flattened yarn loops lying on the fabric. */
 /** 0, 1, ... n-1 (the stitches of every round before this one), kept so it's the same list each time. */
 const doneLists = new Map<number, number[]>()
 function doneIds(n: number): number[] {
@@ -279,8 +279,40 @@ function doneIds(n: number): number[] {
   return l
 }
 
-function Loops({ stitches, ids, color, opacity, gauge, highlight = [] }: {
-  stitches: Stitch[]; ids: number[]; color: Color; opacity: number; gauge: Gauge; highlight?: number[]
+/**
+ * Which way is out of the fabric: tangent × growth, or the opposite way
+ * (+1 or -1), by a vote of the stitches against the middle of the piece.
+ */
+function outwardSign(stitches: Stitch[], center: number[]): number {
+  let votes = 0
+  for (const s of stitches) {
+    const [t, g, p] = [s.tangent, s.growth, s.pos]
+    const n = [t[1] * g[2] - t[2] * g[1], t[2] * g[0] - t[0] * g[2], t[0] * g[1] - t[1] * g[0]]
+    votes += Math.sign(n[0] * (p[0] - center[0]) + n[1] * (p[1] - center[1]) + n[2] * (p[2] - center[2]))
+  }
+  return votes < 0 ? -1 : 1
+}
+
+/** Which yarn shape a stitch gets: a chain (worked into nothing, over an opening), or by its height. */
+function shapeOf(s: Stitch): StitchShape {
+  if (s.round > 0 && s.parents.length === 0) return 'ch'
+  return s.height >= 1.75 ? 'dc' : s.height >= 1.25 ? 'hdc' : 'sc'
+}
+
+/** The stitches in `ids`, each drawn as its yarn shape (one batch per kind of stitch). */
+function Yarn(props: { stitches: Stitch[]; ids: number[]; color: Color; gauge: Gauge; out: number; highlight?: number[] }) {
+  const byShape = useMemo(() => {
+    const m = new Map<StitchShape, number[]>(STITCH_SHAPES.map((k) => [k, []]))
+    for (const i of props.ids) m.get(shapeOf(props.stitches[i]))!.push(i)
+    return m
+  }, [props.ids, props.stitches])
+  return <>{STITCH_SHAPES.map((k) => <YarnBatch key={k} shape={k} {...props} ids={byShape.get(k)!} />)}</>
+}
+
+const NO_IDS: number[] = []
+
+function YarnBatch({ shape, stitches, ids, color, gauge, out, highlight = NO_IDS }: {
+  shape: StitchShape; stitches: Stitch[]; ids: number[]; color: Color; gauge: Gauge; out: number; highlight?: number[]
 }) {
   const ref = useRef<InstancedMesh>(null)
   const max = stitches.length
@@ -294,18 +326,19 @@ function Loops({ stitches, ids, color, opacity, gauge, highlight = [] }: {
     for (const i of ids) {
       const s = stitches[i]
       const t = s.tangent, g = s.growth
-      // Across the fabric (the third direction, out of the surface).
-      const nx = t[1] * g[2] - t[2] * g[1], ny = t[2] * g[0] - t[0] * g[2], nz = t[0] * g[1] - t[1] * g[0]
-      const sx = (Math.min(s.width, gauge.stitchWidth * 1.6) * 0.5) / 1.32
-      const sy = (gauge.rowHeight * 0.5 * s.height) / 1.32 // hdc and dc stand taller
-      const grow = hi.has(i) ? 1.35 : 1
-      // A tall stitch reaches down toward the round before: center it lower, its top at the ring.
-      const down = (gauge.rowHeight * (s.height - 1)) / 2
-      const cx = s.pos[0] - g[0] * down, cy = s.pos[1] - g[1] * down, cz = s.pos[2] - g[2] * down
+      // Out of the fabric: tangent × growth, made one long and turned outward.
+      let nx = t[1] * g[2] - t[2] * g[1], ny = t[2] * g[0] - t[0] * g[2], nz = t[0] * g[1] - t[1] * g[0]
+      const nl = Math.hypot(nx, ny, nz) || 1
+      nx /= nl; ny /= nl; nz /= nl
+      // Turning it outward flips the tangent too, so the shape isn't turned inside out.
+      const grow = hi.has(i) ? 1.2 : 1
+      const sx = Math.min(s.width, gauge.stitchWidth * 1.6) * grow * out
+      const sy = gauge.rowHeight * grow
+      const sz = gauge.stitchWidth * grow * out
       basis.set(
-        t[0] * sx * grow, g[0] * sy * grow, nx * 0.6 * (gauge.rowHeight * 0.5) / 1.32, cx,
-        t[1] * sx * grow, g[1] * sy * grow, ny * 0.6 * (gauge.rowHeight * 0.5) / 1.32, cy,
-        t[2] * sx * grow, g[2] * sy * grow, nz * 0.6 * (gauge.rowHeight * 0.5) / 1.32, cz,
+        t[0] * sx, g[0] * sy, nx * sz, s.pos[0],
+        t[1] * sx, g[1] * sy, ny * sz, s.pos[1],
+        t[2] * sx, g[2] * sy, nz * sz, s.pos[2],
         0, 0, 0, 1,
       )
       mesh.setMatrixAt(n, basis)
@@ -316,10 +349,11 @@ function Loops({ stitches, ids, color, opacity, gauge, highlight = [] }: {
     mesh.instanceMatrix.needsUpdate = true
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
     mesh.computeBoundingSphere()
-  }, [stitches, ids, color, gauge, highlight])
+  }, [stitches, ids, color, gauge, highlight, out])
+  const ply = plyTexture()
   return (
-    <instancedMesh ref={ref} args={[loopGeometry, undefined, Math.max(1, max)]} frustumCulled={false}>
-      <meshStandardMaterial roughness={0.85} transparent={opacity < 1} opacity={opacity} depthWrite={opacity >= 1} />
+    <instancedMesh ref={ref} args={[stitchGeometry(shape), undefined, Math.max(1, max)]} frustumCulled={false}>
+      <meshStandardMaterial map={ply} bumpMap={ply} bumpScale={1.5} roughness={0.95} side={DoubleSide} />
     </instancedMesh>
   )
 }

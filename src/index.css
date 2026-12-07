@@ -109,7 +109,7 @@ p { margin: 8px 0; }
 button {
   font: inherit; font-weight: 600; padding: 8px 16px; border-radius: var(--r-control);
   border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer;
-  transition: background-color 150ms var(--ease), border-color 150ms var(--ease), transform 100ms var(--ease);
+  transition: background-color 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease), transform 100ms var(--ease);
 }
 button:hover:not(:disabled) { background: var(--accent-soft); border-color: rgba(199, 107, 134, 0.3); }
 button:active:not(:disabled) { transform: scale(0.97); }
@@ -256,7 +256,7 @@ details summary { cursor: pointer; color: var(--accent-strong); font-weight: 600
 .step-runs li {
   padding: 4px 12px; border-radius: 999px; background: var(--surface); border: 1.5px solid var(--line);
   font-weight: 700; cursor: pointer; font-variant-numeric: tabular-nums;
-  transition: background-color 150ms var(--ease), border-color 150ms var(--ease);
+  transition: border-color 150ms var(--ease);
 }
 .step-runs li:hover { border-color: var(--accent); }
 .step-runs li.tall { border-color: #d6bde6; }
