@@ -275,7 +275,7 @@ const basis = new Matrix4()
 
 /** 0, 1, ... n-1 (the stitches of every round before this one), kept so it's the same list each time. */
 const doneLists = new Map<number, number[]>()
-function doneIds(n: number): number[] {
+export function doneIds(n: number): number[] {
   let l = doneLists.get(n)
   if (!l) {
     if (doneLists.size > 200) doneLists.clear()
@@ -288,7 +288,7 @@ function doneIds(n: number): number[] {
  * Which way is out of the fabric: tangent × growth, or the opposite way
  * (+1 or -1), by a vote of the stitches against the middle of the piece.
  */
-function outwardSign(stitches: Stitch[], center: number[]): number {
+export function outwardSign(stitches: Stitch[], center: number[]): number {
   let votes = 0
   for (const s of stitches) {
     const [t, g, p] = [s.tangent, s.growth, s.pos]
@@ -305,7 +305,7 @@ function shapeOf(s: Stitch): StitchShape {
 }
 
 /** The stitches in `ids`, each drawn as its yarn shape (one batch per kind of stitch). */
-function Yarn(props: { stitches: Stitch[]; ids: number[]; color: Color; gauge: Gauge; out: number; hub: number[]; highlight?: number[] }) {
+export function Yarn(props: { stitches: Stitch[]; ids: number[]; color: Color; gauge: Gauge; out: number; hub: number[]; highlight?: number[]; latest?: Color }) {
   const byShape = useMemo(() => {
     const m = new Map<StitchShape, number[]>(STITCH_SHAPES.map((k) => [k, []]))
     for (const i of props.ids) m.get(shapeOf(props.stitches[i]))!.push(i)
@@ -316,8 +316,8 @@ function Yarn(props: { stitches: Stitch[]; ids: number[]; color: Color; gauge: G
 
 const NO_IDS: number[] = []
 
-function YarnBatch({ shape, stitches, ids, color, gauge, out, hub, highlight = NO_IDS }: {
-  shape: StitchShape; stitches: Stitch[]; ids: number[]; color: Color; gauge: Gauge; out: number; hub: number[]; highlight?: number[]
+function YarnBatch({ shape, stitches, ids, color, gauge, out, hub, highlight = NO_IDS, latest = LATEST }: {
+  shape: StitchShape; stitches: Stitch[]; ids: number[]; color: Color; gauge: Gauge; out: number; hub: number[]; highlight?: number[]; latest?: Color
 }) {
   const ref = useRef<InstancedMesh>(null)
   const max = stitches.length
@@ -366,14 +366,14 @@ function YarnBatch({ shape, stitches, ids, color, gauge, out, hub, highlight = N
         0, 0, 0, 1,
       )
       mesh.setMatrixAt(n, basis)
-      mesh.setColorAt(n, hi.has(i) ? LATEST : color)
+      mesh.setColorAt(n, hi.has(i) ? latest : color)
       n++
     }
     mesh.count = n
     mesh.instanceMatrix.needsUpdate = true
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
     mesh.computeBoundingSphere()
-  }, [stitches, ids, color, gauge, highlight, out, hub, shape])
+  }, [stitches, ids, color, gauge, highlight, out, hub, shape, latest])
   const ply = plyTexture()
   return (
     <instancedMesh ref={ref} args={[stitchGeometry(shape), undefined, Math.max(1, max)]} frustumCulled={false}>
