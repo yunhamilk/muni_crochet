@@ -24,6 +24,16 @@ const TWIST = 0.4
 
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z)
 
+/** Height of the top loop in the shape (where the stitch's own place on its round is). */
+export const TOP_Y = 0.4
+/** Where the legs end, below the top loop (in the shape's units): in the top loop of the stitch below. */
+const legEnd = (h: number) => TOP_Y - (h - 0.05)
+/**
+ * From the top loop down to where the legs end, per stitch: the view
+ * stretches this to reach the stitch below.
+ */
+export const STITCH_HEIGHT: Record<StitchShape, number> = { sc: 0.95, hdc: 1.45, dc: 1.95, ch: 1 }
+
 /** One piece of yarn through the points (a loop if `closed`), its texture running along it. */
 function yarn(points: Vector3[], closed = false, r = YARN): BufferGeometry {
   const curve = new CatmullRomCurve3(points, closed, 'catmullrom', 0.5)
@@ -59,7 +69,7 @@ function wrap(y: number, slant: number): Vector3[] {
 
 /** The two legs of a stitch `h` rows tall, from the stitch below up to the top loops. */
 function legs(h: number): BufferGeometry[] {
-  const bottom = 0.5 - h + 0.05
+  const bottom = legEnd(h)
   return [-1, 1].map((side) => {
     const pts = [
       v(0.02 * side, bottom, 0.02),
@@ -72,7 +82,7 @@ function legs(h: number): BufferGeometry[] {
 }
 
 function build(shape: StitchShape): BufferGeometry {
-  const loop = yarn(topLoop(0.4, 0.42, 0.2), true)
+  const loop = yarn(topLoop(TOP_Y, 0.42, 0.2), true)
   if (shape === 'ch') return yarn(topLoop(0.1, 0.48, 0.16), true)
   if (shape === 'sc') return mergeGeometries([...legs(1), loop])!
   if (shape === 'hdc') return mergeGeometries([...legs(1.5), loop, yarn(wrap(-0.4, 0), true, YARN * 0.9)])!

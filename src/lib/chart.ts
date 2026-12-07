@@ -265,8 +265,40 @@ export function nearestFraction(r: Ring, q: number[], dist?: { d: number }): num
  * as good and easier to follow.
  */
 const MOVES = 1
+/** A stitch may sit this far (in stitches) to the side of where the shape wants it. */
+const LEAN_OK = 0.5
+/** Each extra inc/dec pair must cut the worst lean by this much (in stitches) to be worth it. */
+const PAIR_COST = 0.25
+/** At most this many extra inc/dec pairs in one round. */
+const MAX_PAIRS = 6
+
+/**
+ * How far the stitches of a round end up to the side of where they belong,
+ * at worst (in stitches): going round, the stitches made so far against the
+ * stitches the shape wants over the stitches used so far.
+ */
+export function maxLean(ops: Op[], dem: number[]): number {
+  let used = 0
+  let made = 0
+  let want = 0
+  let worst = 0
+  for (const op of ops) {
+    const n = op === 'dec' ? 2 : 1
+    for (let q = 0; q < n; q++) want += dem[used + q] ?? 1
+    used += n
+    made += op === 'inc' ? 2 : 1
+    worst = Math.max(worst, Math.abs(made - want))
+  }
+  return worst
+}
 /** Rings don't line up if more than FAR_SHARE of the next ring is over FAR round-heights from the previous one. */
 const FAR = 1.8
+/**
+ * Rounds sit up to this many sc rows apart on their long side (taller
+ * stitches fill the gap; see roundField's roundLevels), so that's the gap
+ * the line-up check allows for.
+ */
+const WIDEST_GAP = 3
 const FAR_SHARE = 0.03
 /** Samples per new stitch when measuring demand. */
 const SAMPLES = 16
@@ -286,8 +318,10 @@ export function demand(prev: Ring, next: Ring, prevCount: number, nextCount: num
   const dist = { d: 0 }
   let far = 0
   for (let k = 0; k < m; k++) {
-    const u = nearestFraction(prev, pointAt(next, (k + 0.5) / m), dist)
-    if (dist.d > FAR * gap) far++
+    const v = (k + 0.5) / m
+    const u = nearestFraction(prev, pointAt(next, v), dist)
+    // Over a filled-in hole (where a piece is sewn on) a long way is expected.
+    if (dist.d > FAR * gap && !fakeAt(next, v)) far++
     out[Math.min(prevCount - 1, Math.floor(u * prevCount))] += 1 / SAMPLES
   }
   return far > m * FAR_SHARE ? null : out
@@ -456,13 +490,28 @@ export function chartRounds(counts: number[], rings: (Ring | null)[], stitchWidt
     const a = rings[k - 1]
     const b = rings[k]
     let ops: Op[] | null = null
-    const dem = a && b && a.closed && b.closed && prev >= MIN_SHAPED ? demand(a, b, prev, count, rowHeight) : null
+    const dem = a && b && a.closed && b.closed && prev >= MIN_SHAPED ? demand(a, b, prev, count, rowHeight * WIDEST_GAP) : null
     if (dem) {
       const sm = smoothDemand(dem)
       const incs = Math.max(0, count - prev)
       const decs = Math.max(0, prev - count)
       // Follow the shape only if that moves at least one inc/dec from the even spread.
       if (Math.max(shapeShift(sm, incs, 'inc'), shapeShift(sm, decs, 'dec')) >= MOVES) ops = shapedOps(sm, prev, incs, decs)
+      // Where one side grows while the other shrinks (a round over a lopsided
+      // part of the piece), the count alone can't say so: the stitches would
+      // pile up on one side and lean over. Then add inc/dec pairs, incs where
+      // it grows and decs where it shrinks: the fewest that keep every stitch
+      // within half a stitch of its place, or else the best trade of lean
+      // against extra pairs.
+      let best = { ops, cost: maxLean(ops ?? evenOps(prev, count), sm) }
+      for (let p = 1; p <= MAX_PAIRS && incs + p + 2 * (decs + p) <= prev; p++) {
+        if (best.cost <= LEAN_OK) break
+        const more = shapedOps(sm, prev, incs + p, decs + p)
+        const lean = maxLean(more, sm)
+        const cost = lean <= LEAN_OK ? lean : lean + PAIR_COST * p
+        if (cost < best.cost) best = { ops: more, cost }
+      }
+      ops = best.ops
     }
     if (ops) return { count, ops, shaped: true, text: opsText(ops), length }
     return { count, ops: evenOps(prev, count), shaped: false, text: roundBody(prev, count), length }

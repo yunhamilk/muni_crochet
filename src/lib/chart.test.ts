@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { SphereGeometry } from 'three'
-import { chartPattern, chartRounds, evenOps, opsText, shapedOps, stitchesMade, stitchesUsed, traceRings, type ChartRound, type Op } from './chart'
+import { chartPattern, chartRounds, demand, evenOps, maxLean, opsText, smoothDemand, type Ring, shapedOps, stitchesMade, stitchesUsed, traceRings, type ChartRound, type Op } from './chart'
 import { buildTopology, geodesic } from './geodesic'
 import { weld } from './meshPrep'
 import { formatPattern, formatRound, stitchCountsFromCircumferences } from './stitches'
@@ -165,5 +165,45 @@ describe('a ball with a round belly at the front', () => {
         expect(stitchesUsed(rnd.ops)).toBe(chart[k - 1].count)
         expect(stitchesMade(rnd.ops)).toBe(rnd.count)
       })
+  })
+})
+
+describe('lopsided rounds', () => {
+  /** A ring of radius r round the y axis at height y, its middle moved dx along x, starting at the back (−z). */
+  function ring(r: number, y: number, dx: number, n = 144): Ring {
+    const points: number[] = []
+    const cum: number[] = []
+    let len = 0
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2
+      const p = [dx + r * Math.sin(a), y, -r * Math.cos(a)]
+      if (i > 0) len += Math.hypot(p[0] - points[points.length - 3], p[1] - points[points.length - 2], p[2] - points[points.length - 1])
+      cum.push(len)
+      points.push(...p)
+    }
+    len += Math.hypot(points[0] - points[points.length - 3], points[1] - points[points.length - 2], points[2] - points[points.length - 1])
+    return { points, cum, length: len, closed: true }
+  }
+
+  it('pairs incs (where it grows) with decs (where it shrinks) so the stitches stay over their places', () => {
+    // Same size, but the next round leans toward +x: no change in count, yet
+    // one side needs more stitches and the other fewer.
+    const R = (36 * 0.5) / (2 * Math.PI)
+    const a = ring(R, 0, 0)
+    const b = ring(R, 0.45, 0.35 * R)
+    const sm = smoothDemand(demand(a, b, 36, 36, 0.45 * 3)!)
+    expect(maxLean(evenOps(36, 36), sm)).toBeGreaterThan(1)
+    const r = chartRounds([36, 36], [a, b], 0.5, 0.45)[1]
+    expect(r.ops).toContain('inc')
+    expect(r.ops).toContain('dec')
+    expect(stitchesUsed(r.ops)).toBe(36)
+    expect(stitchesMade(r.ops)).toBe(36)
+    expect(maxLean(r.ops, sm)).toBeLessThanOrEqual(0.75)
+  })
+
+  it('leaves a round that is the same all the way round as plain sc', () => {
+    const R = (36 * 0.5) / (2 * Math.PI)
+    const r = chartRounds([36, 36], [ring(R, 0, 0), ring(R, 0.45, 0)], 0.5, 0.45)[1]
+    expect(r.text).toBe('sc around')
   })
 })

@@ -85,7 +85,7 @@ function slot(chart: ChartRound[], k: number, o: Opening, stitchWidth: number): 
   const mid = o.u * prev
   const from = Math.max(0, Math.min(prev - n, Math.round(mid - n / 2)))
   const inSlot = r.ops.map((_, i) => starts[i] >= from && starts[i] < from + n)
-  let a = inSlot.indexOf(true)
+  const a = inSlot.indexOf(true)
   const b = inSlot.lastIndexOf(true)
   if (a < 0) return false
   const win = r.ops.slice(a, b + 1)
@@ -94,13 +94,23 @@ function slot(chart: ChartRound[], k: number, o: Opening, stitchWidth: number): 
   const u = stitchesUsed(win)
   let diff = stitchesMade(win) - u // incs (or decs) that were in the slot, to move just past it
   const ops: Op[] = [...r.ops.slice(0, a), ...new Array<Op>(u).fill('ch'), ...r.ops.slice(b + 1)]
-  // Just past the slot first, then on round the round (back to just before it).
-  const end = a + u
-  for (let i = end; diff !== 0 && i < ops.length; i++) diff = moveOne(ops, i, diff)
-  for (let i = 0; diff !== 0 && i < a; i++) {
-    const before = ops.length
-    diff = moveOne(ops, i, diff)
-    if (ops.length < before) a-- // a dec joined two ops before the slot
+  // Half just after the slot and half just before it, so the stitches
+  // either side don't get pushed round (they'd lean over the ones below).
+  let after = a + u
+  let before = a - 1
+  let side = 0
+  while (diff !== 0 && (after < ops.length || before >= 0)) {
+    if (after < ops.length && (side === 0 || before < 0)) {
+      const d = moveOne(ops, after++, diff)
+      if (d !== diff) side = 1
+      diff = d
+    } else {
+      const len = ops.length
+      const d = moveOne(ops, before--, diff)
+      if (ops.length < len) after-- // a dec joined two ops before the slot
+      if (d !== diff) side = 0
+      diff = d
+    }
   }
   if (diff !== 0) return false // nowhere to move them
   r.ops = ops

@@ -17,7 +17,7 @@ import type { Gauge } from '../lib/pieces'
 import { formatRound } from '../lib/stitches'
 import type { Piece } from './PatternStage'
 import { guidesFor, StitchGuide, type GuideKind } from './StitchGuide'
-import { plyTexture, STITCH_SHAPES, stitchGeometry, type StitchShape } from './yarnStitches'
+import { plyTexture, STITCH_HEIGHT, STITCH_SHAPES, stitchGeometry, TOP_Y, type StitchShape } from './yarnStitches'
 
 /** The standard amigurumi ball (up to 36, six plain rounds, back down) to try Follow Along without making a model. */
 const SAMPLE_COUNTS = [6, 12, 18, 24, 30, 36, 36, 36, 36, 36, 36, 36, 30, 24, 18, 12, 6]
@@ -237,14 +237,19 @@ function StitchView({ layout, fit, round, madeInRound, gauge }: { layout: Layout
   const nowMade = useMemo(() => steps.slice(0, madeInRound).flatMap((s) => s.made), [steps, madeInRound])
   const latest = madeInRound < steps.length ? steps[madeInRound - 1]?.made ?? [] : []
   const out = useMemo(() => outwardSign(stitches, layout.center), [stitches, layout.center])
+  // The middle of the magic ring, where round 1's stitches start.
+  const hub = useMemo(() => {
+    const first = stitches.slice(0, roundStart[1] ?? stitches.length)
+    return [0, 1, 2].map((j) => first.reduce((a, s) => a + s.pos[j], 0) / Math.max(1, first.length))
+  }, [stitches, roundStart])
   return (
     <Canvas camera={{ fov: 40 }}>
       <hemisphereLight args={['#fffaf5', '#d9c9c0', 0.9]} />
       <directionalLight position={[3, 4, 5]} intensity={1.3} />
       <directionalLight position={[-4, -2, -3]} intensity={0.35} />
       <Fit layout={fit} />
-      <Yarn stitches={stitches} ids={doneIds(doneCount)} color={DONE} gauge={gauge} out={out} />
-      <Yarn stitches={stitches} ids={nowMade} color={NOW} gauge={gauge} out={out} highlight={latest} />
+      <Yarn stitches={stitches} ids={doneIds(doneCount)} color={DONE} gauge={gauge} out={out} hub={hub} />
+      <Yarn stitches={stitches} ids={nowMade} color={NOW} gauge={gauge} out={out} hub={hub} highlight={latest} />
     </Canvas>
   )
 }
@@ -300,7 +305,7 @@ function shapeOf(s: Stitch): StitchShape {
 }
 
 /** The stitches in `ids`, each drawn as its yarn shape (one batch per kind of stitch). */
-function Yarn(props: { stitches: Stitch[]; ids: number[]; color: Color; gauge: Gauge; out: number; highlight?: number[] }) {
+function Yarn(props: { stitches: Stitch[]; ids: number[]; color: Color; gauge: Gauge; out: number; hub: number[]; highlight?: number[] }) {
   const byShape = useMemo(() => {
     const m = new Map<StitchShape, number[]>(STITCH_SHAPES.map((k) => [k, []]))
     for (const i of props.ids) m.get(shapeOf(props.stitches[i]))!.push(i)
@@ -311,8 +316,8 @@ function Yarn(props: { stitches: Stitch[]; ids: number[]; color: Color; gauge: G
 
 const NO_IDS: number[] = []
 
-function YarnBatch({ shape, stitches, ids, color, gauge, out, highlight = NO_IDS }: {
-  shape: StitchShape; stitches: Stitch[]; ids: number[]; color: Color; gauge: Gauge; out: number; highlight?: number[]
+function YarnBatch({ shape, stitches, ids, color, gauge, out, hub, highlight = NO_IDS }: {
+  shape: StitchShape; stitches: Stitch[]; ids: number[]; color: Color; gauge: Gauge; out: number; hub: number[]; highlight?: number[]
 }) {
   const ref = useRef<InstancedMesh>(null)
   const max = stitches.length
@@ -333,12 +338,31 @@ function YarnBatch({ shape, stitches, ids, color, gauge, out, highlight = NO_IDS
       // Turning it outward flips the tangent too, so the shape isn't turned inside out.
       const grow = hi.has(i) ? 1.2 : 1
       const sx = Math.min(s.width, gauge.stitchWidth * 1.6) * grow * out
-      const sy = gauge.rowHeight * grow
       const sz = gauge.stitchWidth * grow * out
+      // Up the stitch: from the top of the stitch(es) it's worked into (or
+      // the middle of the magic ring) to its own top, so the legs always
+      // reach the round below and the fabric stays joined, leaning or
+      // stretching where it has to. A chain over an opening stands on its own.
+      const below = shape === 'ch' ? null : s.parents.length ? s.parents.map((q) => stitches[q].pos) : [hub]
+      let ux: number, uy: number, uz: number, ox: number, oy: number, oz: number
+      if (below) {
+        const bx = below.reduce((a, q) => a + q[0], 0) / below.length
+        const by = below.reduce((a, q) => a + q[1], 0) / below.length
+        const bz = below.reduce((a, q) => a + q[2], 0) / below.length
+        // In the shape, the top loop is at y = TOP_Y and the legs end LEG_END below the top.
+        const span = STITCH_HEIGHT[shape]
+        ux = ((s.pos[0] - bx) / span) * grow
+        uy = ((s.pos[1] - by) / span) * grow
+        uz = ((s.pos[2] - bz) / span) * grow
+        ox = s.pos[0] - ux * TOP_Y; oy = s.pos[1] - uy * TOP_Y; oz = s.pos[2] - uz * TOP_Y
+      } else {
+        ux = g[0] * gauge.rowHeight * grow; uy = g[1] * gauge.rowHeight * grow; uz = g[2] * gauge.rowHeight * grow
+        ox = s.pos[0]; oy = s.pos[1]; oz = s.pos[2]
+      }
       basis.set(
-        t[0] * sx, g[0] * sy, nx * sz, s.pos[0],
-        t[1] * sx, g[1] * sy, ny * sz, s.pos[1],
-        t[2] * sx, g[2] * sy, nz * sz, s.pos[2],
+        t[0] * sx, ux, nx * sz, ox,
+        t[1] * sx, uy, ny * sz, oy,
+        t[2] * sx, uz, nz * sz, oz,
         0, 0, 0, 1,
       )
       mesh.setMatrixAt(n, basis)
@@ -349,7 +373,7 @@ function YarnBatch({ shape, stitches, ids, color, gauge, out, highlight = NO_IDS
     mesh.instanceMatrix.needsUpdate = true
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
     mesh.computeBoundingSphere()
-  }, [stitches, ids, color, gauge, highlight, out])
+  }, [stitches, ids, color, gauge, highlight, out, hub, shape])
   const ply = plyTexture()
   return (
     <instancedMesh ref={ref} args={[stitchGeometry(shape), undefined, Math.max(1, max)]} frustumCulled={false}>
