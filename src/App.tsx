@@ -46,17 +46,36 @@ export default function App() {
     [shapes, pieces.grouping, gauge, tidy, pieces.edits],
   )
   const patternPieces = pattern?.pieces ?? []
+  // Stages with something made in them get a tick in the step bar.
+  const finished: Record<Stage, boolean> = {
+    Scan: !!sketch,
+    '3D Model': !!model,
+    Review: !!pattern,
+    Pattern: patternPieces.length > 0,
+    'Follow Along': false,
+  }
 
   return (
     <div className="app">
       <header>
-        <h1>Crochet Designer</h1>
-        <nav>
-          {STAGES.map((s, i) => (
-            <button key={s} className={s === stage ? 'active' : ''} onClick={() => setStage(s)}>
-              {i + 1}. {s}
-            </button>
-          ))}
+        <div className="brand">
+          <YarnBall />
+          <span>Muni Crochet</span>
+        </div>
+        <nav aria-label="Steps">
+          <ol className="steps">
+            {STAGES.map((s, i) => {
+              const done = s !== stage && finished[s]
+              return (
+                <li key={s}>
+                  <button className={`step${s === stage ? ' active' : ''}${done ? ' done' : ''}`} aria-current={s === stage ? 'step' : undefined} onClick={() => setStage(s)}>
+                    <span className="step-dot">{done ? <Tick /> : i + 1}</span>
+                    {s}
+                  </button>
+                </li>
+              )
+            })}
+          </ol>
         </nav>
       </header>
       <main>
@@ -77,7 +96,7 @@ export default function App() {
           <div className="pattern-wrap">
             {pattern && pattern.warnings.length > 0 && (
               <div className="warnings" role="note">
-                {pattern.warnings.map((w) => <p key={w}>⚠️ {w}</p>)}
+                {pattern.warnings.map((w) => <p key={w}>{w}</p>)}
               </div>
             )}
             {pieces.finding && <p className="placeholder">Finding the pieces…</p>}
@@ -92,5 +111,29 @@ export default function App() {
         {stage === 'Follow Along' && (pieces.finding ? <p className="placeholder">Finding the pieces…</p> : <FollowAlongStage pieces={patternPieces} gauge={gauge} />)}
       </main>
     </div>
+  )
+}
+
+/** The logo: a ball of yarn with its loose end. */
+function YarnBall() {
+  return (
+    <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+      <circle cx="15" cy="15" r="12" fill="var(--accent)" />
+      <g fill="none" stroke="var(--bg)" strokeWidth="1.6" strokeLinecap="round">
+        <path d="M6 11c5-2 12-1 17 4" />
+        <path d="M5 16c6-2 13 0 17 6" />
+        <path d="M8 22c4-1 8 0 11 3" />
+        <path d="M12 4c-2 6-1 14 4 22" />
+      </g>
+      <path d="M25 21c3 2 4 5 2 8" fill="none" stroke="var(--accent)" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function Tick() {
+  return (
+    <svg viewBox="0 0 16 16" width="12" height="12" aria-label="done">
+      <path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   )
 }

@@ -124,7 +124,8 @@ function moveOne(ops: Op[], i: number, diff: number): number {
 }
 
 function note(r: ChartRound, text: string) {
-  r.notes = [...(r.notes ?? []), text]
+  // Two legs side by side give the same note: say it once.
+  if (!r.notes?.includes(text)) r.notes = [...(r.notes ?? []), text]
 }
 
 // ---------------------------------------------------------------------------

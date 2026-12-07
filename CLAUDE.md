@@ -1,4 +1,4 @@
-# Crochet Designer
+# Muni Crochet (crochet designer)
 
 A web app that helps crocheters design their own amigurumi-style pieces.
 
