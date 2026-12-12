@@ -80,6 +80,15 @@ header {
   border-bottom: var(--stitch); border-bottom-color: var(--accent);
 }
 
+/* The Etsy shop, tucked in the top right like a price tag */
+.shop-link {
+  margin-left: auto; padding: 6px 16px; border-radius: 999px;
+  border: 1.5px dashed var(--accent); background: var(--accent-soft);
+  color: var(--accent-strong); font-weight: 700; text-decoration: none;
+  transition: background-color 150ms var(--ease), color 150ms var(--ease);
+}
+.shop-link:hover { background: var(--accent-strong); border-color: var(--accent-strong); color: white; }
+
 main { flex: 1; min-height: 0; }
 
 /* ------------------------------------------------------------------ */

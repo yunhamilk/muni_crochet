@@ -9,6 +9,8 @@ import { DEFAULT_GAUGE, type Gauge } from './lib/pieces'
 import { patternFromParts, pieceShapes } from './lib/partPattern'
 import { poseAll } from './lib/pose'
 import { usePieces } from './stages/usePieces'
+import { ETSY_URL } from './config'
+import { trackEtsyClick } from './analytics'
 
 const STAGES = ['Scan', '3D Model', 'Review', 'Pattern', 'Follow Along'] as const
 type Stage = (typeof STAGES)[number]
@@ -77,6 +79,9 @@ export default function App() {
             })}
           </ol>
         </nav>
+        <a className="shop-link" href={ETSY_URL} target="_blank" rel="noopener" onClick={() => trackEtsyClick('header')}>
+          Shop on Etsy
+        </a>
       </header>
       <main>
         {stage === 'Scan' && <ScanStage sketch={sketch} onSketch={setSketch} />}
