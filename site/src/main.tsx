@@ -4,7 +4,7 @@ import '@fontsource/zen-maru-gothic/latin-700.css'
 import '@fontsource-variable/atkinson-hyperlegible-next/wght.css'
 import './styles.css'
 import { initAnalytics, trackPageview } from '../../src/analytics'
-import { onPage, pretend, SAMPLE_CODE, TEST_MENU, tidyCode, usePath, type Pretend } from './app'
+import { onPage, pretend, SAMPLE_CODE, SHOP_OPEN, TEST_MENU, tidyCode, usePath, type Pretend } from './app'
 import { DesignPage, Missing } from './Design'
 import { exampleById } from './examples'
 import { FollowPage } from './FollowPage'
@@ -56,7 +56,7 @@ function App() {
         <div className="form-head"><h2 id="open-title">Open my design</h2><button className="plain" onClick={() => dialog.current?.close()}>Close</button></div>
         <OpenByCode onOpen={() => dialog.current?.close()} />
         <MyDesigns key={opened} onOpen={() => dialog.current?.close()} />
-        <details><summary>Forgot your code?</summary><p>Your code is in the address of your design page, and in your Etsy order if you bought the pattern. On the device where you made it, it's in the list above.</p></details>
+        <details><summary>Forgot your code?</summary><p>Your code is in the address of your design page{SHOP_OPEN && ', and in your Etsy order if you bought the pattern'}. On the device where you made it, it's in the list above.</p></details>
       </dialog>
       {TEST_MENU && <TestMenu />}
     </>

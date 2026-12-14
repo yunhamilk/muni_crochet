@@ -3,7 +3,7 @@
 // the same saved place, so you can go in and out without losing it.
 
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { PRICE, useSetting } from './app'
+import { SHOP_OPEN, useSetting, WHEN } from './app'
 import { yarnName } from './colors'
 import type { Choices } from './designs'
 import { eyesOf } from './face'
@@ -212,7 +212,7 @@ function Work({ toy, id, p, piece, copy, copies, color, panel, left, full, ready
         ) : stopped ? (
           <>
             <p className="now-line">Round {free} was the last free one</p>
-            <p className="plain-words">Rounds {free + 1} to {last} are in the Guided Pattern, with every other piece and how to sew it up. {isExample ? 'Want one of your own?' : 'Your place is kept on this device.'}</p>
+            <p className="plain-words">Rounds {free + 1} to {last} {SHOP_OPEN ? 'are' : 'will be'} in the Guided Pattern, with every other piece and how to sew it up. {isExample ? 'Want one of your own?' : 'Your place is kept on this device.'}</p>
             <button className="plain" onClick={another}>Try another piece</button>
           </>
         ) : (
@@ -236,7 +236,7 @@ function Work({ toy, id, p, piece, copy, copies, color, panel, left, full, ready
         <div className="follow-bar">
           <button className="second" onClick={() => go(Math.max(1, (finished ? last + 1 : stopped ? free + 1 : round) - 1))} disabled={working && round <= 1}>Back</button>
           {finished ? next && <button className="main" onClick={next.go}>{next.label}</button>
-            : stopped ? (isExample ? <Link to="/#upload" className="button main">Add your drawing</Link> : <Link to={`/design/${id}#order`} className="button main">Get the pattern, {PRICE}</Link>)
+            : stopped ? (isExample ? <Link to="/#upload" className="button main">Add your drawing</Link> : <Link to={`/design/${id}#order`} className="button main">{SHOP_OPEN ? `Get the pattern, ${WHEN}` : 'Full pattern: coming soon'}</Link>)
               : <button className="main" onClick={() => go(round + 1)}>{round < free ? `Next: round ${round + 1}` : free < last ? "What's next" : `Finish the ${short}`}</button>}
         </div>
       </div>
@@ -292,7 +292,7 @@ function RoundList({ p, free, round, at, working, ready, go }: { p: ToyPiece; fr
         })}
       </ol>
       <button className="plain more-rounds" aria-expanded={every} onClick={() => setEvery(!every)}>{every ? 'Show fewer' : `All ${free < last ? `${free} free` : last} rounds`}</button>
-      <p className="list-foot">{free < last && <>Rounds {free + 1} to {last}: Guided Pattern, {PRICE}.<br /></>}US terms. {ready ? 'Checked by a person.' : 'Not yet checked by a person.'}</p>
+      <p className="list-foot">{free < last && <>Rounds {free + 1} to {last}: Guided Pattern, {WHEN}.<br /></>}US terms. {ready ? 'Checked by a person.' : 'Not yet checked by a person.'}</p>
     </div>
   )
 }
@@ -308,8 +308,8 @@ function SewItUp({ toy, id, picture, ready, isExample }: { toy: Toy; id: string;
         <p className="now-line">Sew it up</p>
         <p className="plain-words">{steps.length} steps, once every piece is made: find the front, {eyes && 'place the eyes, '}pin and sew each piece, then the face.</p>
         {!ready && <>
-          <p>Where each piece goes, round by round, is in the Guided Pattern. Here are the first steps.</p>
-          {isExample ? <Link to="/#upload" className="button main big">Add your drawing</Link> : <Link to={`/design/${id}#order`} className="button main big">Get the Guided Pattern, {PRICE}</Link>}
+          <p>Where each piece goes, round by round, {SHOP_OPEN ? 'is' : 'will be'} in the Guided Pattern. Here are the first steps.</p>
+          {isExample ? <Link to="/#upload" className="button main big">Add your drawing</Link> : <Link to={`/design/${id}#order`} className="button main big">{SHOP_OPEN ? `Get the Guided Pattern, ${WHEN}` : 'Guided Pattern: coming soon'}</Link>}
         </>}
       </div>
       <ol className="sew-steps">

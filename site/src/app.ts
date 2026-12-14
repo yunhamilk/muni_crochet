@@ -2,8 +2,11 @@
 
 import { useState, useSyncExternalStore } from 'react'
 
-export { ETSY_URL } from '../../src/config'
+import { SHOP_OPEN } from '../../src/config'
+export { ETSY_URL, SHOP_OPEN } from '../../src/config'
 export const PRICE = '$15'
+/** What follows "Guided Pattern" wherever it's mentioned. */
+export const WHEN = SHOP_OPEN ? PRICE : 'coming soon'
 /** The code shown on Home, which opens our bunny. */
 export const SAMPLE_CODE = 'MUNI-7K4P-X9'
 /** Where customers find us. (A pattern printed while testing on this Mac still points there.) */

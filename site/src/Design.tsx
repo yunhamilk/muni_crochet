@@ -1,7 +1,7 @@
 // "Your design": the free preview, its code, and the way to Etsy. Examples use the same page.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { copy, deleteDate, ETSY_URL, go, pretend, PRICE, SAMPLE_CODE } from './app'
+import { copy, deleteDate, ETSY_URL, go, pretend, SAMPLE_CODE, SHOP_OPEN, WHEN } from './app'
 import { ColorPicker } from './ColorPicker'
 import { colorOf, yarnName } from './colors'
 import { MakeIt } from './MakeIt'
@@ -83,7 +83,7 @@ function Ready({ design: d, example }: { design: Design; example?: Example }) {
             <div className="sheet"><img src={d.picture} alt="The drawing" /></div>
             <figcaption><span>{example || isSample ? 'The drawing' : 'Your drawing'}</span></figcaption>
             <p className="soft">The pattern makes smooth, round forms, so small details can get lost.{toy?.notes.map((n) => ` ${n}`)}</p>
-            {!example && stage === 'preview' && !person && <p>Guided Pattern, {PRICE}: every round, checked by a person. <a href="#order">See what's in it</a></p>}
+            {!example && stage === 'preview' && !person && <p>Guided Pattern, {WHEN}: every round, checked by a person. <a href="#order">See what's in it</a></p>}
           </figure>
           <Turntable toy={toy} picture={d.picture} colors={colors} busy={busy} watchable={!person} example={!toy || asMade ? example : undefined} />
           <div className="facts">
@@ -157,7 +157,7 @@ function Order({ code, attach, save, inches, rest, gauge, looksWrong }: { code: 
   const [gone, setGone] = useState(false)
   return (
     <div className="order" id="order">
-      <h2>Get the Guided Pattern, {PRICE}</h2>
+      <h2>{SHOP_OPEN ? `Get the Guided Pattern, ${WHEN}` : 'The Guided Pattern is coming soon'}</h2>
       <ul>
         <li>{rest}</li>
         <li>A PDF to print or keep offline</li>
@@ -165,6 +165,8 @@ function Order({ code, attach, save, inches, rest, gauge, looksWrong }: { code: 
         <li>Read and corrected by a person, sent within 7 days</li>
       </ul>
       <p className="soft">Each part is one colour. Not in it yet: colour changes within a part, and face details. We don't crochet each one first.</p>
+      {!SHOP_OPEN && <><p>You can't order it yet. Until then, try the free rounds above, and keep your code to come back to this design.</p><CopyCode code={code}>Copy my design code</CopyCode></>}
+      {SHOP_OPEN && <>
       {looksWrong && <p className="note">The preview isn't quite right yet, so try the fixes above first.</p>}
       <ol className="etsy">
         <li>Copy your code: <strong>{code}</strong></li>
@@ -177,6 +179,7 @@ function Order({ code, attach, save, inches, rest, gauge, looksWrong }: { code: 
       {gone
         ? <p className="note" role="status">Back from Etsy? Your code is still here: <strong>{code}</strong> <CopyCode code={code} className="plain" /></p>
         : <p className="soft">Etsy may open in its own app. This page will still be here.</p>}
+      </>}
     </div>
   )
 }

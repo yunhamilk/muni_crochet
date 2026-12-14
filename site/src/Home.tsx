@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { PREVIEW_LABEL, PRICE } from './app'
+import { PREVIEW_LABEL, PRICE, SHOP_OPEN, WHEN } from './app'
 import { colorOf } from './colors'
 import { useDesign, useToy } from './designs'
 import { exampleById, EXAMPLES, HERO, type Example } from './examples'
@@ -81,7 +81,7 @@ export function Home() {
           <h1>Your character drawing, worked out in rounds</h1>
           <p className="intro">Upload a line drawing. See it in 3D with its size, its piece list and the first third of the pattern. Free, no account.</p>
           <UploadBox />
-          <p className="terms">The full Guided Pattern is {PRICE} on Etsy. AI makes the 3D shape. <Link to="/help#drawings">How we use your drawing</Link></p>
+          <p className="terms">{SHOP_OPEN ? `The full Guided Pattern is ${PRICE} on Etsy.` : 'The full Guided Pattern is coming soon.'} AI makes the 3D shape. <Link to="/help#drawings">How we use your drawing</Link></p>
         </div>
         <div className="hero-art">
           <Pair key={plays} example={hero} hero />
@@ -110,7 +110,7 @@ export function Home() {
           <ol className="how-code">
             <li><strong>Upload a drawing.</strong> The preview page gets its own code.</li>
             <li><strong>Come back with it</strong> any time in the next 30 days.</li>
-            <li><strong>Want the full pattern?</strong> Send the code with your Etsy order.</li>
+            <li><strong>Want the full pattern?</strong> {SHOP_OPEN ? 'Send the code with your Etsy order.' : "It's coming soon."}</li>
           </ol>
         </div>
         <div>
@@ -120,7 +120,7 @@ export function Home() {
       </section>
 
       <section id="free" className="wrap">
-        <h2>What's free, what's {PRICE}</h2>
+        <h2>What's free, what's {WHEN}</h2>
         <div className="offers">
           <div>
             <h3>Free, here</h3>
@@ -135,7 +135,7 @@ export function Home() {
             </ul>
           </div>
           <div className="paid">
-            <h3>Guided Pattern, {PRICE} on Etsy</h3>
+            <h3>Guided Pattern, {SHOP_OPEN ? `${PRICE} on Etsy` : WHEN}</h3>
             <ul>
               <li>Every piece, every round, as a PDF</li>
               <li>Follow every step here on the site, through to sewing up</li>
