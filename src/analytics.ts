@@ -1,6 +1,6 @@
 // Simple, cookie-free visitor counting with Umami (https://umami.is).
-// Only two things are tracked: page views (and so unique visitors) and clicks
-// on Etsy links. Everything goes through this file, so swapping the provider
+// Tracked: page views (and so unique visitors), and the steps from a drawing to
+// Etsy (see Step). Never a design code, a drawing or what it was called. Everything goes through this file, so swapping the provider
 // means changing only this file.
 //
 // Turned on by setting VITE_UMAMI_WEBSITE_ID when building the site. If it is
@@ -35,7 +35,13 @@ export function initAnalytics({ skip = false } = {}): void {
 
 /** Count one page view. Umami works out unique visitors from these. */
 export function trackPageview(): void {
-  if (enabled) window.umami?.track((props) => ({ ...props, url: publicPath() }))
+  if (enabled) window.umami?.track((props) => ({ ...props, url: publicPath() + campaign() }))
+}
+
+/** Which of our own links someone came by (?utm_source=tiktok), and nothing else from the address. */
+export function campaign(search = typeof location === 'undefined' ? '' : location.search): string {
+  const kept = [...new URLSearchParams(search)].filter(([k]) => /^utm_(source|medium|campaign|content)$/.test(k)).map(([k, v]) => [k, v.slice(0, 60)])
+  return kept.length ? `?${new URLSearchParams(kept)}` : ''
 }
 
 /** The page's address without anything private: /design/MUNI-7K4P-X9 counts as /design. */
@@ -43,7 +49,18 @@ export function publicPath(path = location.pathname): string {
   return /^\/(design|follow|pattern)\/muni/i.test(path) ? `/${path.split('/')[1]}` : path
 }
 
+/** The way from looking to buying, in order. */
+export type Step = 'drawing-added' | 'preview-asked' | 'preview-made' | 'preview-failed' | 'code-copied' | 'etsy-click'
+export function trackStep(name: Step, data: Record<string, string> = {}): void {
+  if (enabled) window.umami?.track((props) => ({ ...props, url: publicPath(), name, data }))
+}
+
+/** Don't count visits from this browser (the owner's). Umami looks for this setting itself. */
+export function leaveMeOut(): void {
+  try { localStorage.setItem('umami.disabled', '1') } catch { /* private window */ }
+}
+
 /** Count one click on an Etsy link. `where` says which link (e.g. 'header'). */
 export function trackEtsyClick(where: string): void {
-  if (enabled) window.umami?.track((props) => ({ ...props, url: publicPath(), name: 'etsy-click', data: { where } }))
+  trackStep('etsy-click', { where })
 }

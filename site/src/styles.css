@@ -213,6 +213,8 @@ figcaption { display: flex; justify-content: space-between; align-items: center;
   .rounds li { grid-template-columns: 5.7em 1fr; padding-inline: 6px; }
   .joined { flex-wrap: wrap; }
   .joined button { flex: 1; }
+  .open-code .joined { flex-wrap: nowrap; }
+  .open-code .joined button { flex: none; }
   .drop { padding: 20px 16px; }
   header .wrap { gap: 12px; }
   header button { padding-inline: 12px; white-space: nowrap; font-size: 0.95rem; }

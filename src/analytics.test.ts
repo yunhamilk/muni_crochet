@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { initAnalytics, publicPath, trackEtsyClick, trackPageview } from './analytics'
+import { campaign, initAnalytics, publicPath, trackEtsyClick, trackPageview } from './analytics'
 
 describe('analytics', () => {
   it('does nothing when no site ID is set', () => {
@@ -8,6 +8,11 @@ describe('analytics', () => {
       trackPageview()
       trackEtsyClick('header')
     }).not.toThrow()
+  })
+
+  it('keeps where someone came from, and nothing else from the address', () => {
+    expect(campaign('?utm_source=tiktok&utm_campaign=launch&code=MUNI-7K4P-X9&email=a@b.c')).toBe('?utm_source=tiktok&utm_campaign=launch')
+    expect(campaign('?code=MUNI-7K4P-X9')).toBe('')
   })
 
   it('never counts a design code', () => {

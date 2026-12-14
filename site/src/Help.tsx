@@ -1,3 +1,4 @@
+import { trackEtsyClick } from '../../src/analytics'
 import { ETSY_URL, PRICE } from './app'
 
 export function Help() {
@@ -23,11 +24,11 @@ export function Help() {
       <h3>Daily limits</h3>
       <p>During our beta, each person can make 10 previews a day. To count them we keep a scrambled form of your internet address, which changes every day and can't be turned back into the address.</p>
       <h2>Orders</h2>
-      <p>The Guided Pattern is {PRICE}. You pay on <a href={ETSY_URL} target="_blank" rel="noopener">our Etsy shop</a> and send us your design code with the order. We check the pattern, and the PDF arrives through Etsy within 7 days.</p>
+      <p>The Guided Pattern is {PRICE}. You pay on <a href={ETSY_URL} target="_blank" rel="noopener" onClick={() => trackEtsyClick('help')}>our Etsy shop</a> and send us your design code with the order. We check the pattern, and the PDF arrives through Etsy within 7 days.</p>
       <h2>Sketch credits</h2>
       <p>Some example sketches are public domain (CC0) drawings from Openclipart: the rabbit by Colleen O'Dell, the cat by Linnaea Mallette, and the owl and penguin by gammillian. The bunny and dinosaur are ours.</p>
       <h2>Visitor counting</h2>
-      <p>We count visits and clicks on Etsy links without cookies. Your design code is never included.</p>
+      <p>We count visits, previews, copied codes and clicks on Etsy links, without cookies. Your drawing, what you call it and your design code are never included.</p>
     </main>
   )
 }

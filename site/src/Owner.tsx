@@ -2,6 +2,7 @@
 // the admin key, so it works from a phone when a notification arrives.
 
 import { useState } from 'react'
+import { leaveMeOut } from '../../src/analytics'
 import type { Limits } from '../../server/api'
 
 /** What a preview costs on Modal at most, when each visitor comes on their own (docs/launch.md). */
@@ -24,6 +25,7 @@ export function Owner() {
       if (r.ok && body) {
         setNow(body)
         setSay(done)
+        leaveMeOut()
         try { localStorage.setItem(KEY, key) } catch { /* private window */ }
       } else setSay({ 403: 'That admin key is wrong.', 429: 'Too many wrong keys today. Try again tomorrow.', 502: "The notification didn't go out. Check ALERT_TOPIC (docs/launch.md).", 503: "The site isn't set up for this yet: it needs its database, ADMIN_KEY and, for notifications, ALERT_TOPIC (docs/launch.md)." }[r.status] ?? `That didn't work (${r.status}).`)
     } catch { setSay("The site didn't answer. Check your connection.") }
@@ -75,6 +77,9 @@ export function Owner() {
         <button className="second" disabled={busy} onClick={() => ask({ extraPerson: extraPerson + 10 }, 'Everyone can make 10 more today.')}>Add 10 for today</button>
         {extraPerson > 0 && <button className="plain" disabled={busy} onClick={() => ask({ extraPerson: 0 }, 'Back to the usual number.')}>Take back</button>}
       </div>
+
+      <h2>Visitors</h2>
+      <p>Visits, previews, copied codes and Etsy clicks are on <a href="https://cloud.umami.is">cloud.umami.is</a>. This device isn't counted any more, now that you've opened this page on it.</p>
 
       <h2>Notifications</h2>
       <div className="row">

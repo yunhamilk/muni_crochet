@@ -173,7 +173,7 @@ function Order({ code, attach, save, inches, rest, gauge, looksWrong }: { code: 
       </ol>
       <p>We make the version shown on this page: {inches} in tall, {gauge}, in these colours.</p>
       {/* Open Etsy straight away: browsers block a new tab that opens after waiting for the copy. */}
-      <a className="button main big" href={ETSY_URL} target="_blank" rel="noopener" onClick={() => { copy(code); save(); trackEtsyClick('design'); setGone(true) }}>Copy code and open Etsy</a>
+      <a className="button main big" href={ETSY_URL} target="_blank" rel="noopener" onClick={() => { copy(code); save(); trackEtsyClick(code === SAMPLE_CODE ? 'sample' : 'design'); setGone(true) }}>Copy code and open Etsy</a>
       {gone
         ? <p className="note" role="status">Back from Etsy? Your code is still here: <strong>{code}</strong> <CopyCode code={code} className="plain" /></p>
         : <p className="soft">Etsy may open in its own app. This page will still be here.</p>}

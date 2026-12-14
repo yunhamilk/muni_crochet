@@ -1,5 +1,6 @@
 // Building blocks used on several pages.
 
+import { trackStep } from '../../src/analytics'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { copy, go, PREVIEW_LABEL, SAMPLE_CODE, tidyCode } from './app'
 import { findDesign, myDesigns, type Design } from './designs'
@@ -136,7 +137,7 @@ export function CopyCode({ code = SAMPLE_CODE, className = 'second', children = 
   }, [said])
   return (
     <>
-      <button className={className} onClick={async () => setSaid((await copy(code)) ? 'yes' : 'no')}>{said === 'yes' ? 'Copied' : children}</button>
+      <button className={className} onClick={async () => { trackStep('code-copied', { where: code === SAMPLE_CODE ? 'sample' : 'design' }); setSaid((await copy(code)) ? 'yes' : 'no') }}>{said === 'yes' ? 'Copied' : children}</button>
       <span role="status" className={said === 'no' ? 'note' : 'sr-only'}>
         {said === 'yes' ? 'Code copied' : said === 'no' ? "We couldn't copy it for you. Press and hold the code to copy it." : ''}
       </span>

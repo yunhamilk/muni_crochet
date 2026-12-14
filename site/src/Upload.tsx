@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { inkBounds, toBlackOnWhite } from '../../src/lib/sketch'
+import { trackStep } from '../../src/analytics'
 import { AiError, shapeFromDrawing, type Trouble } from './ai'
 import { go, newCode, newKey, pretend, SAMPLE_CODE } from './app'
 import { yarnHex } from './colors'
@@ -80,6 +81,7 @@ export function UploadBox() {
 
   const make = async () => {
     if (!made) return
+    trackStep('preview-asked')
     setSeconds(0)
     setProgress('Sending your drawing…')
     setStep('making')
@@ -93,6 +95,7 @@ export function UploadBox() {
       const seed = 0
       const shape = await shapeFromDrawing(made.picture, what.trim(), seed, human, setProgress, control.signal)
       if (control.signal.aborted) return
+      trackStep('preview-made')
       const name = what.trim().replace(/^(a|an|the) /i, '')
       const code = newCode()
       const key = newKey()
@@ -104,6 +107,7 @@ export function UploadBox() {
       go(`/design/${code}`)
     } catch (e) {
       const why = e instanceof AiError ? e.trouble : 'off'
+      trackStep('preview-failed', { why })
       if (why === 'stopped') return setStep('form')
       setTrouble(why)
       setStep('stopped')
@@ -117,6 +121,7 @@ export function UploadBox() {
     setError('')
     try {
       setImg(await createImageBitmap(f))
+      trackStep('drawing-added')
       setAnyway(false)
       setDarkness(150)
       setStep('form')
@@ -217,7 +222,7 @@ export function UploadBox() {
           </fieldset>
           <label className="agree">
             <input type="checkbox" required />
-            <span>I'm 18 or older, and this is my drawing or I have permission to use it. I'm happy for the AI services Muni Crochet uses to process it. <Link to="/help#drawings">Which ones, and what happens to it</Link></span>
+            <span>This is my drawing or I have permission to use it. I'm happy for the AI services Muni Crochet uses to process it. <Link to="/help#drawings">Which ones, and what happens to it</Link></span>
           </label>
           {server?.turnstile && <Human sitekey={server.turnstile} onToken={setHuman} />}
           {server?.practice && <p className="note">Practice mode: you'll get one of our saved 3D shapes, not your own drawing in 3D. No AI time is used.</p>}
