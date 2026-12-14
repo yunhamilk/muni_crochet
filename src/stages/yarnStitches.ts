@@ -34,10 +34,13 @@ const legEnd = (h: number) => TOP_Y - (h - 0.05)
  */
 export const STITCH_HEIGHT: Record<StitchShape, number> = { sc: 0.95, hdc: 1.45, dc: 1.95, ch: 1 }
 
+/** Draw with far fewer triangles (for whole toys, thousands of stitches at once). Set only while building. */
+let light = false
+
 /** One piece of yarn through the points (a loop if `closed`), its texture running along it. */
 function yarn(points: Vector3[], closed = false, r = YARN): BufferGeometry {
   const curve = new CatmullRomCurve3(points, closed, 'catmullrom', 0.5)
-  const g = new TubeGeometry(curve, closed ? 28 : 14, r, 7, closed)
+  const g = light ? new TubeGeometry(curve, closed ? 9 : 5, r, 5, closed) : new TubeGeometry(curve, closed ? 28 : 14, r, 7, closed)
   // Stretch the texture's length coordinate so the plies twist at the same rate on every piece.
   const uv = g.attributes.uv
   const len = curve.getLength() / TWIST
@@ -89,11 +92,16 @@ function build(shape: StitchShape): BufferGeometry {
   return mergeGeometries([...legs(2), loop, yarn(wrap(-0.55, 0.16), true, YARN * 0.9)])!
 }
 
-const shapes = new Map<StitchShape, BufferGeometry>()
-/** The yarn shape for one kind of stitch (made once). */
-export function stitchGeometry(shape: StitchShape): BufferGeometry {
-  let g = shapes.get(shape)
-  if (!g) shapes.set(shape, (g = build(shape)))
+const shapes = new Map<string, BufferGeometry>()
+/** The yarn shape for one kind of stitch (made once). `low` = a lighter version for whole toys. */
+export function stitchGeometry(shape: StitchShape, low = false): BufferGeometry {
+  const key = low ? `${shape} low` : shape
+  let g = shapes.get(key)
+  if (!g) {
+    light = low
+    shapes.set(key, (g = build(shape)))
+    light = false
+  }
   return g
 }
 

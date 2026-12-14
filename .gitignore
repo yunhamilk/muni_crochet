@@ -10,6 +10,9 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+dist-studio
+.dev.vars
+.data
 *.local
 
 # Editor directories and files
@@ -24,3 +27,4 @@ dist-ssr
 *.sw?
 .venv/
 __pycache__/
+site/example-models

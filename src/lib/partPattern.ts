@@ -79,13 +79,15 @@ export function patternFromParts(shapes: PieceShape[], grouping: PartGrouping, g
   if (dropped > 0) warnings.push(`${dropped} tiny piece${dropped > 1 ? 's were' : ' was'} too small to crochet and left out. Make the toy bigger or join ${dropped > 1 ? 'them' : 'it'} back on.`)
 
   // Matching pieces (left and right ear) become one piece with "make 2".
-  type Group = Written & { parts: number[] }
+  type Group = Written & { parts: number[]; copies: (Ring | null)[][] }
   const groups: Group[] = []
   for (const w of written) {
     const twin = groups.find((g) => g.part !== 0 && w.part !== 0 && names[g.part] === names[w.part] &&
       parts[g.part].parent === parts[w.part].parent && g.open === w.open && similar(g.counts, w.counts))
-    if (twin) twin.parts.push(w.part)
-    else groups.push({ ...w, parts: [w.part] })
+    if (twin) {
+      twin.parts.push(w.part)
+      twin.copies.push(w.rings)
+    } else groups.push({ ...w, parts: [w.part], copies: [w.rings] })
   }
   // Main body first, then biggest pieces first.
   const size = (g: Group) => g.counts.reduce((a, b) => a + b, 0)
@@ -108,13 +110,13 @@ export function patternFromParts(shapes: PieceShape[], grouping: PartGrouping, g
     // rounds are farther apart (finish.ts).
     const openings: Opening[] = g.holes.filter((h) => made.has(h.part)).map((h) => ({ round: h.round, u: h.u, size: h.size, name: names[h.part] }))
     const chart = finishChart(chartRounds(g.counts, g.rings, gauge.stitchWidth, gauge.rowHeight), g.rings.slice(0, g.trueRings), openings, gauge.stitchWidth, gauge.rowHeight)
-    return { name, counts: g.counts, chart, rings: g.rings, ...(note ? { note } : {}), ...(g.open ? { open: true } : {}) }
+    return { name, counts: g.counts, chart, rings: g.rings, copies: g.copies, ...(note ? { note } : {}), ...(g.open ? { open: true } : {}) }
   })
   return { pieces, warnings, maxLoops: parts.length, partNames: names, pieceParts: groups.map((g) => g.parts) }
 }
 
 /** Two pieces are the same if they have about the same rounds. */
-function similar(a: number[], b: number[]): boolean {
+export function similar(a: number[], b: number[]): boolean {
   if (Math.abs(a.length - b.length) > 1) return false
   const n = Math.min(a.length, b.length)
   for (let i = 0; i < n; i++) if (Math.abs(a[i] - b[i]) > Math.max(2, 0.15 * a[i])) return false
@@ -143,7 +145,7 @@ export interface PieceShape {
   holes: { center: number; edges: [number, number][]; part: number }[]
 }
 
-function pieceShape(placed: MeshData, faceParts: Int32Array, part: number, parent: number, partCount: number): PieceShape {
+export function pieceShape(placed: MeshData, faceParts: Int32Array, part: number, parent: number, partCount: number): PieceShape {
   const idx = placed.index!
   const pos = placed.positions
   const nAll = pos.length / 3
@@ -351,22 +353,27 @@ function ringsOf(shape: PieceShape, gauge: Gauge, edit: PieceEdit): Measured | n
   return cache.get(key)!
 }
 
-function measureRings(shape: PieceShape, rowHeight: number, stitchWidth: number, edit: PieceEdit): Measured | null {
-  if (shape.realPoints === 0) return null
-  const mesh = stretchMesh(shape.mesh, shape.frame, edit)
+/** Where a piece's rounds go before they're spaced out: each point's distance from the magic ring. */
+export function roundsField(shape: PieceShape, mesh: MeshData = shape.mesh) {
   const topo = buildTopology(mesh)
-  // Where the rounds go: from the magic ring to the open edge (or, for a closed
-  // piece, to its farthest point), each round one single loop (see roundField.ts).
   const walk = geodesic(topo, [shape.start])
-  const d = roundField(topo, shape.start, shape.hasOpenEnd ? shape.openEdge : [topMiddle(mesh.positions, shape.realPoints, shape.start)], walk, shape.realPoints)
+  const end = shape.hasOpenEnd ? shape.openEdge : [topMiddle(mesh.positions, shape.realPoints, shape.start)]
+  const d = roundField(topo, shape.start, end, walk, shape.realPoints)
   let total = 0
   if (shape.hasOpenEnd) {
     for (const v of shape.openEdge) total += d[v] / shape.openEdge.length // stop at the cut
   } else {
     for (const x of d) if (Number.isFinite(x)) total = Math.max(total, x) // go all the way round
   }
-  const seam = seamDirection(shape.frame.axis)
-  const outward = facesOutward(mesh) ? 1 : -1
+  return { topo, walk, d, end, total, seam: seamDirection(shape.frame.axis), outward: facesOutward(mesh) ? 1 : -1 }
+}
+
+function measureRings(shape: PieceShape, rowHeight: number, stitchWidth: number, edit: PieceEdit): Measured | null {
+  if (shape.realPoints === 0) return null
+  const mesh = stretchMesh(shape.mesh, shape.frame, edit)
+  // Where the rounds go: from the magic ring to the open edge (or, for a closed
+  // piece, to its farthest point), each round one single loop (see roundField.ts).
+  const { topo, walk, d, total, seam, outward } = roundsField(shape, mesh)
   // Spaced so the tightest side gets plain sc; elsewhere stitches get taller.
   const levels = roundLevels(total, rowHeight, stitchWidth, (L) => traceRings(topo, d, [L], seam, outward, shape.realPoints)[0])
   const lens = levelLengths(topo, d, levels)

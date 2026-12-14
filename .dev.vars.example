@@ -1,0 +1,33 @@
+# Settings for the server, used on this Mac by `npm run dev:site`.
+# Copy this file to .dev.vars and fill in what you have. .dev.vars is never
+# uploaded. On the live site the same names go into Cloudflare (docs/launch.md).
+# Anything left empty is simply switched off.
+
+# Our own copy of the 3D AI, on Modal (ai/modal_app.py). Makes the previews.
+MODAL_URL=
+MODAL_KEY=
+MODAL_SECRET=
+
+# Not used in the beta. The backup for Modal: a Hugging Face token (huggingface.co/settings/tokens, type "Read").
+HF_TOKEN=
+
+# Gemini key for colour suggestions (aistudio.google.com/apikey).
+GEMINI_API_KEY=
+
+# Make up a long password. You type it in the studio to mark orders as ready.
+ADMIN_KEY=
+
+# "Are you human" check (Cloudflare dashboard, Turnstile).
+TURNSTILE_SITE_KEY=
+TURNSTILE_SECRET=
+
+# Limits. These are the defaults.
+LIMIT_PREVIEWS=10
+LIMIT_ALL=150
+LIMIT_COLORS=20
+LIMIT_ALL_COLORS=300
+
+# Phone notifications when previews run out: your secret channel in the ntfy app.
+# Anyone who knows the name can read them, so keep it long and private.
+ALERT_TOPIC=
+ALERT_TOKEN=

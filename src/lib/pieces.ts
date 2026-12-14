@@ -35,6 +35,14 @@ export interface PatternPiece {
   chart?: ChartRound[]
   /** Every round's ring on the 3D piece (null or missing where unknown), for Follow Along. */
   rings?: (Ring | null)[]
+  /** The rings of every copy of a "make 2" piece (the first is `rings`). */
+  copies?: (Ring | null)[][]
+  /** Where it's sewn on, e.g. "Sew onto the body over rounds 24 to 30." (classic style only). */
+  sew?: string
+  /** The round of the piece it's sewn to where its middle goes (the lowest copy), for putting the sewing in order. */
+  sewAt?: number
+  /** A flat piece (an ear, a wing): not stuffed, pressed flat before sewing on. */
+  flat?: boolean
 }
 
 export interface PatternResult {

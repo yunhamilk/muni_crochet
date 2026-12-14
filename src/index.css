@@ -311,3 +311,10 @@ details summary { cursor: pointer; color: var(--accent-strong); font-weight: 600
   outline: var(--stitch); outline-offset: -8px;
 }
 .stage.scan > section:first-child > p:first-of-type { color: var(--fg-2); margin-bottom: 20px; }
+
+.customer-order { margin: 16px 24px 0; padding: 16px 20px; background: var(--surface); border: var(--stitch); border-radius: var(--r-card); max-width: 860px; }
+.customer-order summary { cursor: pointer; }
+.customer-order .row { margin-top: 12px; }
+
+/* Follow Along as the customer sees it (stages/CustomerMakeIt.tsx) brings its own styles. */
+.customer-make-it { height: 100%; }

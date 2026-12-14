@@ -94,6 +94,16 @@ const SHALLOW = 2
 const WIDE_JOIN = 0.4
 /** Parts smaller than this fraction of the total area are too small to crochet. */
 const TINY_AREA = 0.005
+/** A piece must bulge at least this much (see bulge), or it's just a patch of the body. */
+const FLAT = 1.9
+/** ...and one joined on by a wide ring (this share of the toy's size) must bulge more. */
+const WIDE = 0.1
+const FLAT_WIDE = 2.2
+/** A limb the first look missed must bulge this much, and be this many times as long as the radius it's joined on by. */
+const LIMB = 3.2
+const LONG = 2.2
+/** How many places to look for missed limbs. */
+const MISSED_TRIES = 8
 /** No piece can be more than this fraction of the whole toy. */
 const MAX_PIECE_AREA = 0.5
 
@@ -529,9 +539,50 @@ export function suggestCuts(pm: PartModel): Cut[] {
     confirmed.add(s.id)
     cuts.push(found)
   }
-  // Drop pieces too small to crochet.
-  const { parts } = partsFromCuts(pm, cuts)
-  return cuts.filter((_, i) => parts[i + 1].area >= TINY_AREA * pm.totalArea)
+  // Drop flat patches of the body (the front of a face), then pieces too small to crochet.
+  const limbs = cuts.filter((c) => bulge(pm, c) >= (c.radius > WIDE * pm.size ? FLAT_WIDE : FLAT))
+  const { parts } = partsFromCuts(pm, limbs)
+  const kept = limbs.filter((_, i) => parts[i + 1].area >= TINY_AREA * pm.totalArea)
+  return [...kept, ...missedLimbs(pm, kept)]
+}
+
+/** How much a piece sticks out: its area compared to the flat disc it's joined on by (1 = flat, 2 = half a ball). */
+function bulge(pm: PartModel, c: Cut): number {
+  return partsFromCuts(pm, [c]).parts[1].area / (Math.PI * c.radius ** 2)
+}
+
+/**
+ * Limbs the ripple missed, like a thick tail that melts into the body. Goes
+ * to the farthest point from everything seen so far, again and again, and
+ * keeps the piece around it if it clearly sticks out.
+ */
+function missedLimbs(pm: PartModel, cuts: Cut[]): Cut[] {
+  const n = pm.topo.vertexCount
+  const taken = new Uint8Array(n)
+  const take = (c: Cut) => {
+    const region = regionFrom(pm, c.tip, distFrom(pm, c.tip), c.distance, c.radius, null)
+    for (let v = 0; v < n; v++) if (region[v]) taken[v] = 1
+    return region
+  }
+  for (const c of cuts) take(c)
+  const added: Cut[] = []
+  const seen = [middlePoint(pm.topo, 0), ...cuts.map((c) => c.tip)]
+  for (let tries = 0; tries < MISSED_TRIES; tries++) {
+    const d = geodesic(pm.topo, seen, false)
+    let far = -1
+    for (let v = 0; v < n; v++) if (!taken[v] && Number.isFinite(d[v]) && (far < 0 || d[v] > d[far])) far = v
+    if (far < 0) break
+    seen.push(far)
+    const c = cutAt(pm, far)
+    if (!c || c.distance < LONG * c.radius || bulge(pm, c) < LIMB) continue
+    const region = regionFrom(pm, c.tip, distFrom(pm, c.tip), c.distance, c.radius, null)
+    // It mustn't swallow a piece we already have.
+    if (region.some((x, v) => x && taken[v])) continue
+    seen.push(c.tip)
+    take(c)
+    added.push(c)
+  }
+  return added
 }
 
 /**

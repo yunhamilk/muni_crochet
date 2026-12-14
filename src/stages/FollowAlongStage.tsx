@@ -305,7 +305,7 @@ function shapeOf(s: Stitch): StitchShape {
 }
 
 /** The stitches in `ids`, each drawn as its yarn shape (one batch per kind of stitch). */
-export function Yarn(props: { stitches: Stitch[]; ids: number[]; color: Color; gauge: Gauge; out: number; hub: number[]; highlight?: number[]; latest?: Color }) {
+export function Yarn(props: { stitches: Stitch[]; ids: number[]; color: Color; gauge: Gauge; out: number; hub: number[]; highlight?: number[]; latest?: Color; low?: boolean }) {
   const byShape = useMemo(() => {
     const m = new Map<StitchShape, number[]>(STITCH_SHAPES.map((k) => [k, []]))
     for (const i of props.ids) m.get(shapeOf(props.stitches[i]))!.push(i)
@@ -316,8 +316,8 @@ export function Yarn(props: { stitches: Stitch[]; ids: number[]; color: Color; g
 
 const NO_IDS: number[] = []
 
-function YarnBatch({ shape, stitches, ids, color, gauge, out, hub, highlight = NO_IDS, latest = LATEST }: {
-  shape: StitchShape; stitches: Stitch[]; ids: number[]; color: Color; gauge: Gauge; out: number; hub: number[]; highlight?: number[]; latest?: Color
+function YarnBatch({ shape, stitches, ids, color, gauge, out, hub, highlight = NO_IDS, latest = LATEST, low = false }: {
+  shape: StitchShape; stitches: Stitch[]; ids: number[]; color: Color; gauge: Gauge; out: number; hub: number[]; highlight?: number[]; latest?: Color; low?: boolean
 }) {
   const ref = useRef<InstancedMesh>(null)
   const max = stitches.length
@@ -373,10 +373,10 @@ function YarnBatch({ shape, stitches, ids, color, gauge, out, hub, highlight = N
     mesh.instanceMatrix.needsUpdate = true
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
     mesh.computeBoundingSphere()
-  }, [stitches, ids, color, gauge, highlight, out, hub, shape, latest])
+  }, [stitches, ids, color, gauge, highlight, out, hub, shape, latest, low])
   const ply = plyTexture()
   return (
-    <instancedMesh ref={ref} args={[stitchGeometry(shape), undefined, Math.max(1, max)]} frustumCulled={false}>
+    <instancedMesh ref={ref} args={[stitchGeometry(shape, low), undefined, Math.max(1, max)]} frustumCulled={false}>
       <meshStandardMaterial map={ply} bumpMap={ply} bumpScale={1.5} roughness={0.95} side={DoubleSide} />
     </instancedMesh>
   )

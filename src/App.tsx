@@ -4,8 +4,11 @@ import { ModelStage, type Model } from './stages/ModelStage'
 import { ReviewStage } from './stages/ReviewStage'
 import { PatternStage } from './stages/PatternStage'
 import { FollowAlongStage } from './stages/FollowAlongStage'
-import { DEFAULT_PLACEMENT, placeMesh, type Placement } from './lib/meshPrep'
+import { DEFAULT_PLACEMENT, meshQuality, placeMesh, type Placement } from './lib/meshPrep'
+import { CustomerMakeIt } from './stages/CustomerMakeIt'
+import { CustomerOrder, type Order } from './stages/CustomerOrder'
 import { DEFAULT_GAUGE, type Gauge } from './lib/pieces'
+import { classicPattern } from './lib/classic'
 import { patternFromParts, pieceShapes } from './lib/partPattern'
 import { poseAll } from './lib/pose'
 import { usePieces } from './stages/usePieces'
@@ -25,6 +28,10 @@ export default function App() {
   const [placement, setPlacement] = useState<Placement>(DEFAULT_PLACEMENT)
   const [gauge, setGauge] = useState<Gauge>(DEFAULT_GAUGE)
   const [tidy, setTidy] = useState(true)
+  // The customer site's way of writing a pattern: simple round forms (see lib/classic.ts).
+  const [classic, setClassic] = useState(false)
+  // The customer's order this model came from, if it did.
+  const [order, setOrder] = useState<Order | null>(null)
 
   // The pieces to crochet (found automatically, then adjusted by the user).
   const pieces = usePieces(model?.mesh ?? null)
@@ -47,7 +54,11 @@ export default function App() {
     () => (shapes && pieces.grouping ? patternFromParts(shapes, pieces.grouping, gauge, tidy, pieces.edits) : null),
     [shapes, pieces.grouping, gauge, tidy, pieces.edits],
   )
-  const patternPieces = pattern?.pieces ?? []
+  const simple = useMemo(
+    () => (classic && placed && pieces.grouping ? classicPattern(placed, pieces.grouping, gauge) : null),
+    [classic, placed, pieces.grouping, gauge],
+  )
+  const patternPieces = (simple ?? pattern)?.pieces ?? []
   // Stages with something made in them get a tick in the step bar.
   const finished: Record<Stage, boolean> = {
     Scan: !!sketch,
@@ -84,7 +95,21 @@ export default function App() {
         </a>
       </header>
       <main>
-        {stage === 'Scan' && <ScanStage sketch={sketch} onSketch={setSketch} />}
+        {stage === 'Scan' && (
+          <div>
+            <CustomerOrder order={order} onChange={setOrder}
+              checked={simple && placed && simple.pieces.length > 0 && model?.source === `order ${order?.code}` ? { heightCm: placement.heightCm, gauge, measured: { pieces: simple.pieces, warnings: simple.warnings, positions: Float32Array.from(placed.positions) } } : null}
+              onOpen={(o) => {
+              setSketch(o.picture)
+              setModel({ mesh: o.mesh, rawMesh: o.mesh, cleanMesh: o.mesh, floatersRemoved: 0, source: `order ${o.code}`, quality: meshQuality(o.mesh), glb: new ArrayBuffer(0) })
+              setPlacement({ ...DEFAULT_PLACEMENT, heightCm: o.inches * 2.54 })
+              setGauge(o.choices.own ? { stitchWidth: 10.16 / o.choices.own.st, rowHeight: 10.16 / o.choices.own.rows } : DEFAULT_GAUGE)
+              setClassic(true)
+              setOrder(o)
+            }} />
+            <ScanStage sketch={sketch} onSketch={setSketch} />
+          </div>
+        )}
         {stage === '3D Model' && (
           <ModelStage sketch={sketch} model={model} onModel={(m) => {
             // A new model starts upright; toggling the cleanup on the same model keeps your settings.
@@ -110,10 +135,25 @@ export default function App() {
                 {placement.heightCm} cm tall · stitch {gauge.stitchWidth} × {gauge.rowHeight} cm · single crochet in continuous rounds
               </p>
             )}
+            {pattern && (
+              <label className="row small pattern-summary">
+                <input type="checkbox" checked={classic} onChange={(e) => setClassic(e.target.checked)} />
+                Simple rounds, as on the customer site (it finds its own pieces, so changes made to pieces in Review don't apply)
+              </label>
+            )}
             {!pieces.finding && <PatternStage pieces={patternPieces} rowHeight={gauge.rowHeight} />}
           </div>
         )}
-        {stage === 'Follow Along' && (pieces.finding ? <p className="placeholder">Finding the pieces…</p> : <FollowAlongStage pieces={patternPieces} gauge={gauge} />)}
+        {stage === 'Follow Along' && (pieces.finding ? <p className="placeholder">Finding the pieces…</p>
+          : simple && placed && simple.pieces.length > 0 ? (
+            <CustomerMakeIt pattern={simple} placed={placed} heightCm={placement.heightCm} gauge={gauge} picture={sketch}
+              id={`studio-${model?.source ?? ''}`} choices={model?.source === `order ${order?.code}` ? order?.choices : undefined} />
+          ) : (
+            <>
+              {pattern && <p className="row small pattern-summary">This is the detailed pattern, in the studio's own view. <button className="small" onClick={() => setClassic(true)}>Show simple rounds, as customers see them</button></p>}
+              <FollowAlongStage pieces={patternPieces} gauge={gauge} />
+            </>
+          ))}
       </main>
     </div>
   )

@@ -11,6 +11,9 @@ export interface Piece {
   note?: string
   /** Left open to stuff and sew on, so it isn't closed off. */
   open?: boolean
+  /** Where it's sewn on, and whether it's a flat piece (the simple style only). */
+  sew?: string
+  flat?: boolean
   /** Every round's stitches from the seam (where the incs and decs go). */
   chart?: ChartRound[]
   /** Every round's ring on the 3D piece, for Follow Along. */
@@ -54,7 +57,7 @@ function PieceSection({ piece: p, rowHeight }: { piece: Piece; rowHeight: number
           </li>
         ))}
       </ol>
-      <p className="muted">{p.open ? 'Fasten off, leaving a long tail for sewing. Stuff, then sew on.' : 'Stuff firmly, close the last stitches and fasten off.'}</p>
+      <p className="muted">{p.sew ? `Fasten off, leaving a long tail for sewing. ${p.name === 'Hat' ? "Don't stuff it: the head fills it." : p.flat || Math.max(...p.counts) <= 6 ? "Don't stuff it." : 'Stuff it.'} ${p.sew}` : p.open ? 'Fasten off, leaving a long tail for sewing. Stuff, then sew on.' : 'Stuff firmly, close the last stitches and fasten off.'}</p>
       {p.chart && (
         <>
           <button className="small" onClick={() => setShowChart(!showChart)}>{showChart ? 'Hide' : 'Show'} the flat chart</button>

@@ -6,7 +6,7 @@
 // Turned on by setting VITE_UMAMI_WEBSITE_ID when building the site. If it is
 // not set (local dev, tests), every function here quietly does nothing.
 
-type Umami = { track: (event?: string, data?: Record<string, string>) => void }
+type Umami = { track: (event?: (props: Record<string, unknown>) => Record<string, unknown>) => void }
 declare global {
   interface Window { umami?: Umami }
 }
@@ -35,10 +35,15 @@ export function initAnalytics({ skip = false } = {}): void {
 
 /** Count one page view. Umami works out unique visitors from these. */
 export function trackPageview(): void {
-  if (enabled) window.umami?.track()
+  if (enabled) window.umami?.track((props) => ({ ...props, url: publicPath() }))
+}
+
+/** The page's address without anything private: /design/MUNI-7K4P-X9 counts as /design. */
+export function publicPath(path = location.pathname): string {
+  return /^\/(design|follow|pattern)\/muni/i.test(path) ? `/${path.split('/')[1]}` : path
 }
 
 /** Count one click on an Etsy link. `where` says which link (e.g. 'header'). */
 export function trackEtsyClick(where: string): void {
-  if (enabled) window.umami?.track('etsy-click', { where })
+  if (enabled) window.umami?.track((props) => ({ ...props, url: publicPath(), name: 'etsy-click', data: { where } }))
 }

@@ -238,7 +238,7 @@ export function fillRings(counts: number[], rings: (Ring | null)[], stitchWidth:
 }
 
 /** A closed circle around `axis` (going round by the right-hand rule), starting toward `toward`. */
-function circle(c: number[], axis: number[], toward: number[], r: number): Ring {
+export function circle(c: number[], axis: number[], toward: number[], r: number): Ring {
   const a = norm(axis)
   let u = sub(toward, scale(a, dot(toward, a)))
   if (len(u) < 1e-9) u = anyPerpendicular(a)
