@@ -73,7 +73,7 @@ export default function App() {
       <header>
         <div className="brand">
           <YarnBall />
-          <span>Muni Crochet</span>
+          <span>Muni Maker</span>
         </div>
         <nav aria-label="Steps">
           <ol className="steps">

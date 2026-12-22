@@ -65,7 +65,7 @@ function Sheet({ id, design: d, toy, choices }: { id: string; design: Design; to
       </div>
 
       <section className="cover">
-        <p className="by">Muni Crochet</p>
+        <p className="by">Muni Maker</p>
         <h1>{d.name}</h1>
         <div className="cover-pictures">
           <figure><div className="photo">{photo('front', `${d.name}, as this pattern makes it`)}</div><figcaption>What you'll make (3D preview)</figcaption></figure>

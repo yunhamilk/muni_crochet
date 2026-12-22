@@ -41,7 +41,7 @@ function App() {
     <>
       {!full && <header>
         <div className="wrap">
-          <Link to="/" className="brand"><YarnBall />Muni Crochet</Link>
+          <Link to="/" className="brand"><YarnBall />Muni Maker</Link>
           <nav aria-label="Main">
             <Link to="/#examples">Examples</Link>
             <Link to="/#free">What's free</Link>
@@ -51,7 +51,7 @@ function App() {
         </div>
       </header>}
       <Page />
-      {!full && <footer><div className="wrap"><span>Muni Crochet</span><Link to="/help">Help and privacy</Link></div></footer>}
+      {!full && <footer><div className="wrap"><span>Muni Maker</span><Link to="/help">Help and privacy</Link></div></footer>}
       <dialog ref={dialog} aria-labelledby="open-title">
         <div className="form-head"><h2 id="open-title">Open my design</h2><button className="plain" onClick={() => dialog.current?.close()}>Close</button></div>
         <OpenByCode onOpen={() => dialog.current?.close()} />

@@ -222,7 +222,7 @@ export function UploadBox() {
           </fieldset>
           <label className="agree">
             <input type="checkbox" required />
-            <span>This is my drawing or I have permission to use it. I'm happy for the AI services Muni Crochet uses to process it. <Link to="/help#drawings">Which ones, and what happens to it</Link></span>
+            <span>This is my drawing or I have permission to use it. I'm happy for the AI services Muni Maker uses to process it. <Link to="/help#drawings">Which ones, and what happens to it</Link></span>
           </label>
           {server?.turnstile && <Human sitekey={server.turnstile} onToken={setHuman} />}
           {server?.practice && <p className="note">Practice mode: you'll get one of our saved 3D shapes, not your own drawing in 3D. No AI time is used.</p>}

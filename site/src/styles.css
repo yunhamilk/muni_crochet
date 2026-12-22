@@ -1,4 +1,4 @@
-/* Muni Crochet customer site, "Stitch Marker" look. Reasons: docs/product/design-direction.md */
+/* Muni Maker customer site, "Stitch Marker" look. Reasons: docs/product/design-direction.md */
 :root {
   --paper: #f6f6f1; --white: #fff; --pencil: #2b2d2f; --soft: #55595c; --petrol: #17566b; --petrol-dark: #0f4152;
   --yellow: #f4b92f; /* only for the round being worked */
