@@ -12,7 +12,7 @@ import { Help } from './Help'
 import { Owner } from './Owner'
 import { PatternPage } from './PatternPage'
 import { Home } from './Home'
-import { Link, MyDesigns, OpenByCode, YarnBall } from './parts'
+import { Link, MyDesigns, OpenByCode, Logo } from './parts'
 
 const Stills = import.meta.env.DEV ? lazy(() => import('./Stills')) : null
 const FigureSheet = import.meta.env.DEV ? lazy(() => import('./FigureSheet')) : null
@@ -41,7 +41,7 @@ function App() {
     <>
       {!full && <header>
         <div className="wrap">
-          <Link to="/" className="brand"><YarnBall />Muni Maker</Link>
+          <Link to="/" className="brand"><Logo />Muni Maker</Link>
           <nav aria-label="Main">
             <Link to="/#examples">Examples</Link>
             <Link to="/#free">What's free</Link>

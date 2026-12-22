@@ -10,7 +10,7 @@ export const WHEN = SHOP_OPEN ? PRICE : 'coming soon'
 /** The code shown on Home, which opens our bunny. */
 export const SAMPLE_CODE = 'MUNI-7K4P-X9'
 /** Where customers find us. (A pattern printed while testing on this Mac still points there.) */
-export const SITE = /^(localhost|127\.)/.test(location.hostname) ? 'https://muni-crochet.pages.dev' : location.origin
+export const SITE = /^(localhost|127\.)/.test(location.hostname) ? 'https://muni-maker.pages.dev' : location.origin
 export const FREE_DAYS = 30
 export const PREVIEW_LABEL = '3D preview, not yet crocheted'
 

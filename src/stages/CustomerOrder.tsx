@@ -9,7 +9,7 @@ import { tidyCode } from '../../site/src/app'
 import type { MeshData } from '../lib/slice'
 
 export interface Order { code: string; name: string; status: string; made: number; choices: Partial<Choices>; inches: number; picture: string; mesh: MeshData; place: 'live' | 'mac' }
-const PLACES = { live: ['/live-api', 'https://muni-crochet.pages.dev'], mac: ['/mac-api', 'http://localhost:5180'] } as const
+const PLACES = { live: ['/live-api', 'https://muni-maker.pages.dev'], mac: ['/mac-api', 'http://localhost:5180'] } as const
 
 export function CustomerOrder({ order, onOpen, onChange, checked }: {
   /** The order that's open. The studio remembers it while you look at the other steps. */

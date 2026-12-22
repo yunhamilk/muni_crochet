@@ -12,7 +12,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      '/live-api': site('https://muni-crochet.pages.dev', /^\/live-api/),
+      '/live-api': site('https://muni-maker.pages.dev', /^\/live-api/),
       '/mac-api': site('http://localhost:5180', /^\/mac-api/),
     },
   },

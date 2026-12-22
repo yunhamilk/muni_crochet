@@ -6,25 +6,15 @@ import { copy, go, PREVIEW_LABEL, SAMPLE_CODE, tidyCode } from './app'
 import { findDesign, myDesigns, type Design } from './designs'
 import type { Example } from './examples'
 import { finishText, makingOf, pieceLabel, type Toy } from './toy'
+import flower from '../../src/assets/muni-flower.svg'
 
 const ToyView = lazy(() => import('./Toy3D').then((m) => ({ default: m.ToyView })))
 export const PieceView = lazy(() => import('./Toy3D').then((m) => ({ default: m.PieceView })))
 export const Photographer = lazy(() => import('./Toy3D').then((m) => ({ default: m.Photographer })))
 
-/** The logo: a ball of yarn with its loose end (the same one the studio uses). */
-export function YarnBall() {
-  return (
-    <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
-      <circle cx="15" cy="15" r="12" fill="#c76b86" />
-      <g fill="none" stroke="#fdf8f4" strokeWidth="1.6" strokeLinecap="round">
-        <path d="M6 11c5-2 12-1 17 4" />
-        <path d="M5 16c6-2 13 0 17 6" />
-        <path d="M8 22c4-1 8 0 11 3" />
-        <path d="M12 4c-2 6-1 14 4 22" />
-      </g>
-      <path d="M25 21c3 2 4 5 2 8" fill="none" stroke="#c76b86" strokeWidth="1.6" strokeLinecap="round" />
-    </svg>
-  )
+/** The logo: a four-petal flower with running stitches (src/assets/muni-flower.svg). */
+export function Logo() {
+  return <img className="brand-mark" src={flower} alt="" />
 }
 
 export function Link({ to, className, children }: { to: string; className?: string; children: ReactNode }) {

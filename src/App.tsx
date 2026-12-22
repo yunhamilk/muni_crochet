@@ -14,6 +14,7 @@ import { poseAll } from './lib/pose'
 import { usePieces } from './stages/usePieces'
 import { ETSY_URL } from './config'
 import { trackEtsyClick } from './analytics'
+import flower from './assets/muni-flower.svg'
 
 const STAGES = ['Scan', '3D Model', 'Review', 'Pattern', 'Follow Along'] as const
 type Stage = (typeof STAGES)[number]
@@ -72,7 +73,7 @@ export default function App() {
     <div className="app">
       <header>
         <div className="brand">
-          <YarnBall />
+          <Logo />
           <span>Muni Maker</span>
         </div>
         <nav aria-label="Steps">
@@ -159,20 +160,9 @@ export default function App() {
   )
 }
 
-/** The logo: a ball of yarn with its loose end. */
-function YarnBall() {
-  return (
-    <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
-      <circle cx="15" cy="15" r="12" fill="var(--accent)" />
-      <g fill="none" stroke="var(--bg)" strokeWidth="1.6" strokeLinecap="round">
-        <path d="M6 11c5-2 12-1 17 4" />
-        <path d="M5 16c6-2 13 0 17 6" />
-        <path d="M8 22c4-1 8 0 11 3" />
-        <path d="M12 4c-2 6-1 14 4 22" />
-      </g>
-      <path d="M25 21c3 2 4 5 2 8" fill="none" stroke="var(--accent)" strokeWidth="1.6" strokeLinecap="round" />
-    </svg>
-  )
+/** The logo: a four-petal flower with running stitches. */
+function Logo() {
+  return <img className="brand-mark" src={flower} alt="" />
 }
 
 function Tick() {
