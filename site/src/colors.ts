@@ -6,16 +6,28 @@ import type { Toy, ToyPiece } from './toy'
 
 export interface Yarn { id: string; name: string; hex: string }
 export const YARNS: Yarn[] = ([
-  ['cream', '#eadfc8'], ['white', '#f4f1ea'], ['butter', '#f0d27a'], ['ochre', '#d6982f'], ['orange', '#dc7a3a'], ['coral', '#e58a78'],
-  ['blush', '#eab8ae'], ['rose', '#c4657f'], ['berry', '#96395a'], ['brick', '#b8452f'], ['rust', '#a35a34'], ['caramel', '#c08a56'],
-  ['oat', '#cbb28d'], ['cocoa', '#7a5440'], ['lilac', '#b7a3d0'], ['plum', '#80587c'], ['sky', '#a3c4d8'], ['denim', '#5b7ea6'],
-  ['navy', '#34476b'], ['mint', '#a8cfb8'], ['teal', '#3f8f8c'], ['moss', '#7f9b4e'], ['forest', '#42663f'], ['silver', '#b9bec4'],
-  ['grey', '#8a929c'], ['charcoal', '#4c5157'],
+  ['cream', '#f5e1b8'], ['white', '#f7f5f0'], ['butter', '#f7d154'], ['ochre', '#e8a21c'], ['orange', '#f47a2a'], ['coral', '#ff7a66'],
+  ['blush', '#f7a8b0'], ['rose', '#e04f7f'], ['berry', '#a8235a'], ['brick', '#c9372c'], ['rust', '#b9541f'], ['caramel', '#d48a45'],
+  ['oat', '#d9bf94'], ['cocoa', '#7a4a32'], ['lilac', '#b892e8'], ['plum', '#8a3f8f'], ['sky', '#7cc4ec'], ['denim', '#3f72c4'],
+  ['navy', '#263f80'], ['mint', '#8fe0b8'], ['teal', '#1aa39a'], ['moss', '#7fae3a'], ['forest', '#2f7a3e'], ['silver', '#c3c9d1'],
+  ['grey', '#848d99'], ['charcoal', '#43484f'],
 ] as const).map(([id, hex]) => ({ id, hex, name: id[0].toUpperCase() + id.slice(1) }))
+
+/** The softer shades used until 2026-12-22. Designs saved then keep them, and keep their names. */
+const BEFORE: Record<string, string> = {
+  '#eadfc8': 'cream', '#f4f1ea': 'white', '#f0d27a': 'butter', '#d6982f': 'ochre', '#dc7a3a': 'orange', '#e58a78': 'coral',
+  '#eab8ae': 'blush', '#c4657f': 'rose', '#96395a': 'berry', '#b8452f': 'brick', '#a35a34': 'rust', '#c08a56': 'caramel',
+  '#cbb28d': 'oat', '#7a5440': 'cocoa', '#b7a3d0': 'lilac', '#80587c': 'plum', '#a3c4d8': 'sky', '#5b7ea6': 'denim',
+  '#34476b': 'navy', '#a8cfb8': 'mint', '#3f8f8c': 'teal', '#7f9b4e': 'moss', '#42663f': 'forest', '#b9bec4': 'silver',
+  '#8a929c': 'grey', '#4c5157': 'charcoal',
+}
 
 export const yarnHex = (id: string) => YARNS.find((y) => y.id === id)!.hex
 /** "Teal", or "Custom #12ab34" for a colour of the visitor's own. */
-export const yarnName = (hex: string) => YARNS.find((y) => y.hex === hex.toLowerCase())?.name ?? `Custom ${hex}`
+export const yarnName = (hex: string) => {
+  const h = hex.toLowerCase(), id = YARNS.find((y) => y.hex === h)?.id ?? BEFORE[h]
+  return id ? id[0].toUpperCase() + id.slice(1) : `Custom ${hex}`
+}
 
 /** One colour per piece, by the piece's name. */
 export interface Theme { name: string; colors: Record<string, string>; /** From the drawing (Gemini) rather than our own list. */ ai?: boolean }

@@ -1,11 +1,11 @@
 /* Muni Maker customer site, "Stitch Marker" look. Reasons: docs/product/design-direction.md */
 :root {
-  --paper: #f6f6f1; --white: #fff; --pencil: #2b2d2f; --soft: #55595c; --petrol: #17566b; --petrol-dark: #0f4152;
+  --paper: #f6f6f1; --white: #fff; --pencil: #2b2d2f; --soft: #55595c; --accent: #D30063; --accent-dark: #a8004f;
   --yellow: #f4b92f; /* only for the round being worked */
   --sky: #cfdde2; --butter: #f1e0ae; --moss: #cfd8bd; --blush: #edd3cd;
   --field: #7d8388; --off: #dde1da; --error: #a3271f; --hair: #d5d8d1;
   font-family: 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
-  font-size: 18px; line-height: 1.55; color: var(--pencil); background: var(--paper);
+  font-size: 18px; line-height: 1.55; color: var(--pencil); background: var(--white);
   scroll-padding-top: 24px;
 }
 * { box-sizing: border-box; }
@@ -17,7 +17,7 @@ h3 { font-size: 1.28rem; line-height: 1.3; margin: 0 0 8px; }
 p { margin: 0 0 12px; max-width: 65ch; }
 ul, ol { margin: 0 0 16px; padding-left: 1.2em; }
 li { margin-bottom: 4px; }
-a { color: var(--petrol); text-underline-offset: 3px; }
+a { color: var(--accent); text-underline-offset: 3px; }
 a:hover { text-decoration-thickness: 2px; }
 figure { margin: 0; }
 :focus-visible { outline: 3px solid var(--pencil); outline-offset: 3px; }
@@ -44,12 +44,12 @@ button, .button {
 }
 button:hover, .button:hover { background: var(--paper); }
 button:active, .button:active { transform: translateY(1px); }
-.main { background: var(--petrol); border-color: var(--petrol); color: #fff; }
-.main:hover { background: var(--petrol-dark); }
+.main { background: var(--accent); border-color: var(--accent); color: #fff; }
+.main:hover { background: var(--accent-dark); }
 .big { min-height: 52px; padding-inline: 28px; }
 button:disabled, .main:disabled, .main:disabled:hover { background: var(--off); border-color: var(--off); color: var(--soft); cursor: default; transform: none; }
 button[aria-pressed='true'] { background: var(--pencil); color: #fff; }
-.plain, .plain:hover { border: 0; background: none; padding: 0 2px; color: var(--petrol); text-decoration: underline; text-underline-offset: 3px; font-weight: 450; }
+.plain, .plain:hover { border: 0; background: none; padding: 0 2px; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; font-weight: 450; }
 .plain:hover { text-decoration-thickness: 2px; }
 input:not([type='radio'], [type='checkbox'], [type='file']), select {
   height: 52px; width: 100%; padding: 0 14px; background: var(--white); border: 1.5px solid var(--field); border-radius: 8px;
@@ -57,7 +57,7 @@ input:not([type='radio'], [type='checkbox'], [type='file']), select {
 input[aria-invalid='true'] { border: 2px solid var(--error); }
 label, legend { font-weight: 600; }
 fieldset { border: 0; padding: 0; margin: 0 0 12px; min-width: 0; }
-input[type='checkbox'] { flex: none; width: 24px; height: 24px; margin: 2px 0 0; accent-color: var(--petrol); }
+input[type='checkbox'] { flex: none; width: 24px; height: 24px; margin: 2px 0 0; accent-color: var(--accent); }
 .agree { display: flex; gap: 12px; font-weight: 400; margin-bottom: 16px; align-items: flex-start; min-height: 32px; }
 .agree em { display: block; font-style: normal; color: var(--soft); }
 .row { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; margin-bottom: 12px; }
@@ -260,7 +260,7 @@ dialog h3 { margin-top: 24px; }
 .make-head h2 { font-size: 1.75rem; margin: 0; white-space: nowrap; }
 .materials { display: flex; flex-wrap: wrap; gap: 0 20px; margin: 0 auto 0 0; font-size: 1rem; }
 .materials b { font-weight: 650; }
-.needs-box summary { color: var(--petrol); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; list-style: none; padding-block: 10px; white-space: nowrap; }
+.needs-box summary { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; list-style: none; padding-block: 10px; white-space: nowrap; }
 .needs-box summary::-webkit-details-marker { display: none; }
 .needs { position: absolute; z-index: 4; top: calc(100% + 4px); right: 0; width: min(760px, 100%); display: grid; gap: 8px 40px; padding: 20px 24px; background: var(--white); border: 1.5px solid var(--pencil); border-radius: 12px; }
 .needs p { font-size: 1rem; }
@@ -273,7 +273,7 @@ dialog h3 { margin-top: 24px; }
 .cell small { display: block; font-size: 0.89rem; font-weight: 400; color: var(--soft); }
 .cell[aria-pressed='true'] { background: var(--paper); color: var(--pencil); border-color: var(--pencil); box-shadow: inset 0 0 0 1.5px var(--pencil); }
 .picker-bar { display: none; width: 100%; }
-.picker-bar u { margin-left: auto; color: var(--petrol); font-weight: 450; text-underline-offset: 3px; }
+.picker-bar u { margin-left: auto; color: var(--accent); font-weight: 450; text-underline-offset: 3px; }
 
 .work { display: grid; gap: 24px; }
 .work > * { min-width: 0; min-height: 0; }
@@ -290,8 +290,8 @@ dialog h3 { margin-top: 24px; }
 .repeats { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
 .repeats > span { width: 100%; font-weight: 600; line-height: 1.2; }
 .repeats button { width: 48px; padding: 0; border-radius: 50%; border-color: var(--field); font-variant-numeric: tabular-nums; }
-.repeats button[aria-pressed='true'], .copies button[aria-pressed='true'] { background: var(--petrol); border-color: var(--petrol); }
-.tip { border-left: 4px solid var(--petrol); padding: 2px 0 2px 14px; font-size: 1rem; line-height: 1.4; }
+.repeats button[aria-pressed='true'], .copies button[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); }
+.tip { border-left: 4px solid var(--accent); padding: 2px 0 2px 14px; font-size: 1rem; line-height: 1.4; }
 .finish { line-height: 1.4; padding-left: 1.3em; }
 .finish li { margin-bottom: 8px; padding-left: 4px; }
 /* Always in the same place, whatever the round says. */
@@ -390,13 +390,13 @@ dialog h3 { margin-top: 24px; }
 .howto-one { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .howto-one > .figure { flex: 1; min-height: 0; }
 .howto-caption { display: grid; grid-template-columns: auto 1fr; gap: 12px; font-size: 1rem; line-height: 1.35; min-height: 4.05em; max-width: none; margin: 4px 0; }
-.howto-caption strong { font-family: 'Zen Maru Gothic', system-ui, sans-serif; font-size: 1.5rem; line-height: 1.1; color: var(--petrol); }
+.howto-caption strong { font-family: 'Zen Maru Gothic', system-ui, sans-serif; font-size: 1.5rem; line-height: 1.1; color: var(--accent); }
 .howto-steps { display: flex; justify-content: space-between; align-items: center; }
 .howto-steps > button { flex: none; width: 52px; padding: 0; font-size: 1.6rem; line-height: 1; }
 .dots { display: flex; min-width: 0; }
 .dots button { min-height: 0; width: 24px; min-width: 0; flex: 0 1 24px; height: 40px; padding: 0; border: 0; background: none; display: grid; place-items: center; }
 .dots button::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: #c3c7c4; }
-.dots button[aria-current='true']::before { background: var(--petrol); width: 12px; height: 12px; }
+.dots button[aria-current='true']::before { background: var(--accent); width: 12px; height: 12px; }
 .howto-words { margin-top: 12px; font-size: 1.1rem; }
 .howto-words li { margin-bottom: 10px; }
 
@@ -438,7 +438,7 @@ dialog h3 { margin-top: 24px; }
 .pattern-sheet section { padding-block: 0 40px; }
 .sheet-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 32px; }
 .darkroom { position: fixed; left: -2000px; top: 0; width: 450px; height: 450px; pointer-events: none; }
-.pattern-sheet .by { margin-bottom: 4px; color: var(--petrol); font-weight: 650; }
+.pattern-sheet .by { margin-bottom: 4px; color: var(--accent); font-weight: 650; }
 .pattern-sheet h2 { font-size: 1.5rem; }
 .pattern-sheet h3 { font-size: 1.1rem; }
 .photo { aspect-ratio: 1; border-radius: 8px; overflow: hidden; }
@@ -466,7 +466,7 @@ dialog h3 { margin-top: 24px; }
 .ticks li { display: grid; grid-template-columns: 20px 1fr; gap: 10px; margin: 0; padding-block: 5px; break-inside: avoid; }
 .round-ticks li { grid-template-columns: 20px 5.4em 1fr; font-variant-numeric: tabular-nums; font-weight: 500; }
 .round-ticks li > span:nth-child(2) { color: var(--soft); }
-.round-ticks small { display: block; max-width: 44ch; color: var(--petrol); font-size: 0.85em; font-weight: 450; line-height: 1.4; }
+.round-ticks small { display: block; max-width: 44ch; color: var(--accent); font-size: 0.85em; font-weight: 450; line-height: 1.4; }
 .box { width: 15px; height: 15px; margin-top: 0.35em; border: 1.5px solid var(--field); border-radius: 3px; }
 .finish-list { border-top: 1.5px solid var(--hair); padding-top: 12px; }
 .views { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 16px; }
