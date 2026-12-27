@@ -1,6 +1,6 @@
 // Simple, cookie-free visitor counting with Umami (https://umami.is).
-// Tracked: page views (and so unique visitors), and the steps from a drawing to
-// Etsy (see Step). Never a design code, a drawing or what it was called. Everything goes through this file, so swapping the provider
+// Tracked: page views (and so unique visitors), the steps from a drawing to
+// Etsy (see Step), and whether the preview looked like the drawing (see trackLooks). Never a design code, a drawing or what it was called. Everything goes through this file, so swapping the provider
 // means changing only this file.
 //
 // Turned on by setting VITE_UMAMI_WEBSITE_ID when building the site. If it is
@@ -52,6 +52,17 @@ export function publicPath(path = location.pathname): string {
 /** The way from looking to buying, in order. */
 export type Step = 'drawing-added' | 'preview-asked' | 'preview-made' | 'preview-failed' | 'code-copied' | 'etsy-click'
 export function trackStep(name: Step, data: Record<string, string> = {}): void {
+  track(name, data)
+}
+
+/** "Does it look like your drawing?": the answer, and for "Not quite" each reason ticked. */
+export type Why = 'missing' | 'stuck' | 'proportions' | 'different'
+export function trackLooks(answer: 'yes' | 'no' | Why): void {
+  if (answer === 'yes' || answer === 'no') track(answer === 'yes' ? 'looks-right' : 'looks-wrong')
+  else track('looks-wrong-why', { why: answer })
+}
+
+function track(name: string, data: Record<string, string> = {}): void {
   if (enabled) window.umami?.track((props) => ({ ...props, url: publicPath(), name, data }))
 }
 

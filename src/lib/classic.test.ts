@@ -40,6 +40,40 @@ describe('classic style', () => {
     const neck = evenCounts([6, 12, 18, 24, 24, 24, 18, 12, 12, 12, 18, 24, 24, 24, 24], false)
     expect(Math.min(...neck.slice(4))).toBe(12)
   })
+
+  it('a head on a torso: when the creases make the head part 0, the torso still counts as body', () => {
+    // A bunny: torso, head, two long ears, two arms, two legs.
+    const balls: [number, number, number, number][] = [
+      [0.5, 0.4, 0.5, 0.15], [0.5, 0.65, 0.5, 0.11],
+      [0.43, 0.82, 0.5, 0.045], [0.4, 0.88, 0.5, 0.04], [0.57, 0.82, 0.5, 0.045], [0.6, 0.88, 0.5, 0.04],
+      [0.33, 0.45, 0.5, 0.05], [0.67, 0.45, 0.5, 0.05], [0.43, 0.22, 0.5, 0.06], [0.57, 0.22, 0.5, 0.06],
+    ]
+    // The parts as the creases might find them, head first: [ball, part, parent].
+    const plan = [[0, 1, 0], [1, 0, -1], [2, 2, 0], [3, 2, 0], [4, 3, 0], [5, 3, 0], [6, 4, 1], [7, 5, 1], [8, 6, 1], [9, 7, 1]]
+    const model = preparePartModel(unionMesh(balls))
+    const placed = placeMesh(model.mesh, { up: '+Y', tiltX: 0, tiltZ: 0, heightCm: 20 })
+    const { positions: p, index } = model.mesh
+    const faceParts = new Int32Array(index!.length / 3)
+    const area = new Array(8).fill(0)
+    for (let t = 0; t < faceParts.length; t++) {
+      // Each triangle belongs to the ball whose surface it lies on.
+      const c = [0, 1, 2].map((j) => [0, 1, 2].reduce((s, k) => s + p[index![t * 3 + k] * 3 + j], 0) / 3)
+      const inside = (b: number[]) => Math.hypot(...[0, 1, 2].map((j) => (c[j] + 1) / 2 - b[j])) - b[3]
+      const ball = balls.reduce((best, b, i) => (Math.abs(inside(b)) < Math.abs(inside(balls[best])) ? i : best), 0)
+      faceParts[t] = plan[ball][1]
+      area[faceParts[t]]++
+    }
+    const parts = [...new Set(plan.map(([, id, parent]) => `${id},${parent}`))].map((x) => x.split(',').map(Number)).sort((a, b) => a[0] - b[0])
+      .map(([id, parent]) => ({ id, parent, area: area[id], cut: id - 1 }))
+    expect(parts[1].area).toBeGreaterThan(parts[0].area)
+
+    const { pieces, warnings } = classicPattern(placed, { parts, faceParts })
+    expect(pieces.map((x) => `${x.name}${x.note ? ` (${x.note})` : ''}`).sort()).toEqual(['Arm (make 2)', 'Body', 'Ear (make 2)', 'Leg (make 2)'])
+    expect(warnings).toEqual([])
+    // Head and torso worked in one: in at the neck and out again.
+    const body = pieces[0].counts
+    expect(body.some((c, i) => Math.max(...body.slice(0, i)) > c && Math.max(...body.slice(i + 1)) > c)).toBe(true)
+  }, 30000)
 })
 
 describe('a toy wearing a hat', () => {

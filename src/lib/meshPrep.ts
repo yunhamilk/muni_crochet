@@ -136,13 +136,15 @@ export function placeMesh(mesh: MeshData, placement: Placement): MeshData {
 }
 
 /**
- * Split a mesh into its separate, unconnected parts (e.g. a hat that isn't
- * attached to a head), biggest first.
+ * Which connected group each triangle is in, numbered from 0 in the order
+ * they're first met. Triangles that share a corner are connected. With
+ * `triangles`, only those are looked at, and the answer is in their order.
  */
-export function splitComponents(mesh: MeshData): MeshData[] {
-  const idx = mesh.index ?? Array.from({ length: mesh.positions.length / 3 }, (_, i) => i)
-  const n = mesh.positions.length / 3
-  const parent = new Int32Array(n).map((_, i) => i)
+export function triangleGroups(index: ArrayLike<number>, triangles?: number[]): Int32Array {
+  const list = triangles ?? Array.from({ length: index.length / 3 }, (_, t) => t)
+  let points = 0
+  for (let i = 0; i < index.length; i++) points = Math.max(points, index[i] + 1)
+  const parent = Int32Array.from({ length: points }, (_, i) => i)
   const find = (x: number) => {
     while (parent[x] !== x) {
       parent[x] = parent[parent[x]]
@@ -150,18 +152,28 @@ export function splitComponents(mesh: MeshData): MeshData[] {
     }
     return x
   }
-  for (let t = 0; t < idx.length; t += 3) {
-    parent[find(idx[t])] = find(idx[t + 1])
-    parent[find(idx[t + 1])] = find(idx[t + 2])
+  for (const t of list) {
+    parent[find(index[t * 3])] = find(index[t * 3 + 1])
+    parent[find(index[t * 3 + 1])] = find(index[t * 3 + 2])
   }
-  const groups = new Map<number, number[]>()
-  for (let t = 0; t < idx.length; t += 3) {
-    const r = find(idx[t])
-    let g = groups.get(r)
-    if (!g) groups.set(r, (g = []))
-    g.push(idx[t], idx[t + 1], idx[t + 2])
-  }
-  return [...groups.values()]
+  const number = new Map<number, number>()
+  return Int32Array.from(list, (t) => {
+    const root = find(index[t * 3])
+    if (!number.has(root)) number.set(root, number.size)
+    return number.get(root)!
+  })
+}
+
+/**
+ * Split a mesh into its separate, unconnected parts (e.g. a hat that isn't
+ * attached to a head), biggest first.
+ */
+export function splitComponents(mesh: MeshData): MeshData[] {
+  const idx = mesh.index ?? Array.from({ length: mesh.positions.length / 3 }, (_, i) => i)
+  const group = triangleGroups(idx)
+  const groups: number[][] = []
+  group.forEach((g, t) => (groups[g] ??= []).push(idx[t * 3], idx[t * 3 + 1], idx[t * 3 + 2]))
+  return groups
     .sort((a, b) => b.length - a.length)
     .map((tris) => {
       const remap = new Map<number, number>()
@@ -214,27 +226,12 @@ export function meshQuality(mesh: MeshData) {
 export function removeFloaters(mesh: MeshData, minFraction = 0.02): { mesh: MeshData; removed: number } {
   const idx = mesh.index ?? Array.from({ length: mesh.positions.length / 3 }, (_, i) => i)
   const n = mesh.positions.length / 3
-  // Group connected triangles (same "union-find" idea as splitComponents).
-  const parent = new Int32Array(n).map((_, i) => i)
-  const find = (x: number) => {
-    while (parent[x] !== x) {
-      parent[x] = parent[parent[x]]
-      x = parent[x]
-    }
-    return x
-  }
-  for (let t = 0; t < idx.length; t += 3) {
-    parent[find(idx[t])] = find(idx[t + 1])
-    parent[find(idx[t + 1])] = find(idx[t + 2])
-  }
-  const triCount = new Map<number, number>()
-  for (let t = 0; t < idx.length; t += 3) {
-    const r = find(idx[t])
-    triCount.set(r, (triCount.get(r) ?? 0) + 1)
-  }
-  const biggest = Math.max(0, ...triCount.values())
-  const keep = new Set([...triCount].filter(([, c]) => c >= biggest * minFraction).map(([r]) => r))
-  const removed = triCount.size - keep.size
+  const group = triangleGroups(idx)
+  const triCount: number[] = []
+  for (const g of group) triCount[g] = (triCount[g] ?? 0) + 1
+  const biggest = Math.max(0, ...triCount)
+  const keep = triCount.map((c) => c >= biggest * minFraction)
+  const removed = keep.filter((k) => !k).length
   if (removed === 0) return { mesh, removed }
 
   // Copy over only the kept triangles, and only the points they use, so the
@@ -243,7 +240,7 @@ export function removeFloaters(mesh: MeshData, minFraction = 0.02): { mesh: Mesh
   const positions: number[] = []
   const index: number[] = []
   for (let t = 0; t < idx.length; t += 3) {
-    if (!keep.has(find(idx[t]))) continue
+    if (!keep[group[t / 3]]) continue
     for (let k = 0; k < 3; k++) {
       const i = idx[t + k]
       if (remap[i] < 0) {

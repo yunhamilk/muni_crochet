@@ -1,8 +1,10 @@
-// The upload box on Home: pick a drawing, check it, answer three questions, wait.
+// The upload box on Home: pick a drawing, check it, answer three questions, wait. Also where
+// "Try again with this drawing" lands, with the drawing and its words already filled in.
 
 import { useEffect, useRef, useState } from 'react'
 import { inkBounds, toBlackOnWhite } from '../../src/lib/sketch'
 import { trackStep } from '../../src/analytics'
+import { takeAgain, usedFreeRetry } from './again'
 import { AiError, shapeFromDrawing, type Trouble } from './ai'
 import { go, newCode, newKey, pretend, SAMPLE_CODE } from './app'
 import { yarnHex } from './colors'
@@ -10,6 +12,7 @@ import { saveDesign, type Design } from './designs'
 import { Human } from './Human'
 import { keepOnline, serverStatus, wakeAi } from './online'
 import { Link } from './parts'
+import { DRAWING_TIPS, NOT_QUITE } from './tips'
 import { MARGIN } from './toy'
 
 const SIZE = 1200
@@ -48,13 +51,14 @@ const usable = (ink: number) => ink > 0.002 && ink < 0.35
 type Step = 'pick' | 'form' | 'making' | 'stopped'
 
 export function UploadBox() {
-  const [step, setStep] = useState<Step>('pick')
+  const [again] = useState(takeAgain)
+  const [step, setStep] = useState<Step>(again ? 'form' : 'pick')
   const [img, setImg] = useState<ImageBitmap | null>(null)
   const [darkness, setDarkness] = useState(150)
   const [made, setMade] = useState<{ picture: string; ink: number } | null>(null)
   const [anyway, setAnyway] = useState(false)
-  const [what, setWhat] = useState('')
-  const [inches, setInches] = useState(8)
+  const [what, setWhat] = useState(again?.from.what ?? '')
+  const [inches, setInches] = useState(again?.from.inches ?? 8)
   const [over, setOver] = useState(false)
   const [error, setError] = useState('')
   const file = useRef<HTMLInputElement>(null)
@@ -71,6 +75,9 @@ export function UploadBox() {
   useEffect(() => { if (img) wakeAi() }, [img])
 
   useEffect(() => { if (img) setMade(clean(img, darkness)) }, [img, darkness])
+  useEffect(() => {
+    if (again) fetch(again.from.picture).then((r) => r.blob()).then(createImageBitmap).then(setImg, () => setStep('pick'))
+  }, [again])
   useEffect(() => {
     if (step !== 'making') return
     const began = Date.now()
@@ -92,14 +99,17 @@ export function UploadBox() {
         await new Promise((r) => setTimeout(r, 1500))
         throw new AiError(ai, 'Pretend, from the test menu')
       }
-      const seed = 0
-      const shape = await shapeFromDrawing(made.picture, what.trim(), seed, human, setProgress, control.signal)
+      // The same drawing and words with the same seed make the same shape, so a try again needs a new one.
+      const seed = again ? Math.floor(Math.random() * 2 ** 31) : 0
+      const free = again?.free && again.from.key ? { code: again.from.code, key: again.from.key } : undefined
+      const shape = await shapeFromDrawing(made.picture, what.trim(), seed, human, setProgress, control.signal, free)
+      if (free) usedFreeRetry(free.code)
       if (control.signal.aborted) return
       trackStep('preview-made')
       const name = what.trim().replace(/^(a|an|the) /i, '')
       const code = newCode()
       const key = newKey()
-      const design: Design = { code, key, name: name[0].toUpperCase() + name.slice(1), what: what.trim(), picture: made.picture, inches, color: yarnHex('rose'), shape, made: Date.now(), seed }
+      const design: Design = { code, key, name: name[0].toUpperCase() + name.slice(1), what: what.trim(), picture: made.picture, inches, color: yarnHex('rose'), shape, made: Date.now(), seed, retryOf: again?.from.code }
       setProgress('Saving your design…')
       const online = await keepOnline(design, key).then(() => true, (e) => { console.warn('not kept online:', e); return false })
       await saveDesign({ ...design, online })
@@ -141,10 +151,17 @@ export function UploadBox() {
         onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); setOver(false); take(e.dataTransfer.files[0]) }}>
         {input}
-        <button className="main big" onClick={choose}>Add your drawing</button>
-        <p className="soft">Take a photo, pick a file or drop one here.</p>
-        {error && <p className="error" role="alert">{error}</p>}
-        <p>No drawing handy? <button className="plain" onClick={() => {
+        <div className="drop-add">
+          <button className="main big" onClick={choose}>Add your drawing</button>
+          <p className="soft">Take a photo, pick a file or drop one here.</p>
+          {error && <p className="error" role="alert">{error}</p>}
+        </div>
+        <div className="drop-tips">
+          <h3>Drawings that work best</h3>
+          <ul>{DRAWING_TIPS.map((t) => <li key={t}>{t}</li>)}</ul>
+          <Link to="/help#drawing-tips">See examples of what works</Link>
+        </div>
+        <p className="drop-sample">No drawing handy? <button className="plain" onClick={() => {
           pretend.set({ ...pretend.get(), design: 'preview' })
           go(`/design/${SAMPLE_CODE}`)
         }}>Use our bunny drawing</button></p>
@@ -189,6 +206,12 @@ export function UploadBox() {
         <h2>Your drawing</h2>
         <button className="plain" onClick={choose}>Change</button>
       </div>
+      {again && (
+        <div className="note again">
+          <p><strong>Trying "{again.from.name}" again.</strong> {again.free ? 'This one is free. ' : ''}The AI starts from a new guess each time, and a clearer description or drawing helps most.</p>
+          {again.why.length > 0 && <ul>{NOT_QUITE.filter((r) => again.why.includes(r.why)).map((r) => <li key={r.why}>{r.tip}</li>)}</ul>}
+        </div>
+      )}
       {made && <img className="mine" src={made.picture} alt="Your drawing as plain black lines" />}
       {bad ? (
         <>
@@ -208,6 +231,8 @@ export function UploadBox() {
             <button type="button" className="plain" onClick={() => setDarkness(Math.max(50, darkness - 25))}>Fewer lines</button>
             <button type="button" className="plain" onClick={() => setDarkness(Math.min(235, darkness + 25))}>More lines</button>
           </div>
+          {/* A new tab, so the form stays as it is. */}
+          <p className="soft"><a href="/help#drawing-tips" target="_blank" rel="noopener">Drawing tips</a></p>
           <label htmlFor="what">What is it?</label>
           <input id="what" required maxLength={120} value={what} onChange={(e) => setWhat(e.target.value)} aria-describedby="what-help" />
           <p id="what-help" className="soft">For example: a round plush bunny with long ears. The AI reads this with your drawing.</p>
@@ -222,12 +247,12 @@ export function UploadBox() {
           </fieldset>
           <label className="agree">
             <input type="checkbox" required />
-            <span>This is my drawing or I have permission to use it. I'm happy for the AI services Muni Maker uses to process it. <Link to="/help#drawings">Which ones, and what happens to it</Link></span>
+            <span>This is my drawing or I have permission to use it. I'm happy for the AI services Muni Maker uses to process it. <a href="/help#drawings" target="_blank" rel="noopener">Which ones, and what happens to it</a></span>
           </label>
           {server?.turnstile && <Human sitekey={server.turnstile} onToken={setHuman} />}
           {server?.practice && <p className="note">Practice mode: you'll get one of our saved 3D shapes, not your own drawing in 3D. No AI time is used.</p>}
           <button className="main big" disabled={!!server?.turnstile && !human}>Make my preview</button>
-          <p className="soft">{server ? `You can make ${server.left} more ${server.left === 1 ? 'preview' : 'previews'} today.` : 'Free, up to 10 a day.'}</p>
+          <p className="soft">{again?.free ? "Free: this doesn't count as one of today's previews." : server ? `You can make ${server.left} more ${server.left === 1 ? 'preview' : 'previews'} today.` : 'Free, up to 10 a day.'}</p>
         </form>
       )}
     </div>

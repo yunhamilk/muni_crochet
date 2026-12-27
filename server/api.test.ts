@@ -7,7 +7,12 @@ function database(): Db {
   const sqlite = new DatabaseSync(':memory:')
   return { prepare: (sql) => ({ bind: (...v) => {
     const named = Object.fromEntries(v.map((x, i) => [`?${i + 1}`, x as string | number]))
-    return { first: async <T>() => ((v.length ? sqlite.prepare(sql).get(named) : sqlite.prepare(sql).get()) as T | undefined) ?? null, run: async () => (v.length ? sqlite.prepare(sql).run(named) : sqlite.prepare(sql).run()) }
+    const q = sqlite.prepare(sql)
+    return {
+      first: async <T>() => ((v.length ? q.get(named) : q.get()) as T | undefined) ?? null,
+      all: async <T>() => ({ results: (v.length ? q.all(named) : q.all()) as T[] }),
+      run: async () => (v.length ? q.run(named) : q.run()),
+    }
   } }) }
 }
 // The server remembers that it made its tables, so every test shares one database and uses its own visitor.
@@ -168,6 +173,32 @@ describe('designs', () => {
     expect((await call(env, 'GET', `${at}/pattern`)).status).toBe(404)
     expect((await call(env, 'DELETE', at, undefined, { 'x-design-key': design.key })).status).toBe(200)
     expect((await call(env, 'GET', `${at}/pattern`)).status).toBe(404)
+  })
+  it('keeps "does it look like your drawing?" for the owner, and gives its maker one free try again', async () => {
+    const env: Env = { DB, ADMIN_KEY: 'a long password', LIMIT_PREVIEWS: '1' }, mine = { 'x-design-key': design.key }, from = { 'cf-connecting-ip': '12.1.1.1' }
+    const at = 'design/MUNI-LKS2-22'
+    expect((await call(env, 'POST', 'design', { ...design, code: 'MUNI-LKS2-22', meta: { name: 'Owl', what: 'a round owl' } }, from)).status).toBe(200)
+    expect((await call(env, 'POST', `${at}/looks`, { answer: 'no', why: ['missing'] }, { 'x-design-key': 'wrong' })).status).toBe(403)
+    expect((await call(env, 'POST', `${at}/looks`, { answer: 'maybe' }, mine)).status).toBe(400)
+    const again = (key = design.key) => { const f = drawing(); f.append('retry', 'MUNI-LKS2-22'); f.append('key', key); return call(env, 'POST', 'shape', f, from) }
+    // Not free until its maker has said it doesn't look right.
+    expect((await call(env, 'POST', 'shape', drawing(), from)).status).toBe(200)
+    expect((await again()).status).toBe(429)
+    expect((await call(env, 'POST', `${at}/looks`, { answer: 'no', why: ['missing', 'made up', 'stuck'] }, mine)).status).toBe(200)
+    expect((await again('k'.repeat(39) + 'x')).status).toBe(429)
+    expect((await again()).status).toBe(200)
+    expect((await again()).status).toBe(429)
+    expect((await call(env, 'POST', 'design', { ...design, code: 'MUNI-LKS3-22', meta: { name: 'Owl', retryOf: 'MUNI-LKS2-22' } }, from)).status).toBe(200)
+    // The free try's own design doesn't get another one.
+    expect((await call(env, 'POST', 'design/MUNI-LKS3-22/looks', { answer: 'no' }, mine)).status).toBe(200)
+    const again3 = drawing(); again3.append('retry', 'MUNI-LKS3-22'); again3.append('key', design.key)
+    expect((await call(env, 'POST', 'shape', again3, from)).status).toBe(429)
+    expect((await call(env, 'POST', 'design/MUNI-LKS3-22/looks', { answer: 'yes', why: ['stuck'] }, mine)).status).toBe(200)
+
+    expect((await call(env, 'GET', 'misses', undefined, { 'x-admin-key': 'guess' })).status).toBe(403)
+    const list = (await (await call(env, 'GET', 'misses', undefined, { 'x-admin-key': 'a long password' })).json()) as { code: string }[]
+    expect(list.find((m) => m.code === 'MUNI-LKS2-22')).toEqual({ code: 'MUNI-LKS2-22', made: expect.any(Number), name: 'Owl', what: 'a round owl', why: ['missing', 'stuck'], picture: design.picture, again: { code: 'MUNI-LKS3-22', answer: 'yes' } })
+    expect(list.find((m) => m.code === 'MUNI-LKS3-22')).toBeUndefined()
   })
   it('refuses odd codes and says so plainly without storage', async () => {
     expect((await call({ DB }, 'POST', 'design', { ...design, code: 'MUNI-O0I1-XX' })).status).toBe(400)

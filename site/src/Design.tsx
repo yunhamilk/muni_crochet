@@ -7,10 +7,12 @@ import { colorOf, yarnName } from './colors'
 import { MakeIt } from './MakeIt'
 import { deleteDesign, useChoices, useDesign, useToy, type Design } from './designs'
 import type { Example } from './examples'
-import { changeOnline, deleteOnline } from './online'
+import { changeOnline, deleteOnline, looksOnline } from './online'
 import { CopyCode, Link, OpenByCode, Ticket, Turntable } from './parts'
 import { needsPerson, pieceLabel, pieceTotal, withLabels } from './toy'
-import { trackEtsyClick } from '../../src/analytics'
+import { trackEtsyClick, trackLooks, type Why } from '../../src/analytics'
+import { NOT_QUITE } from './tips'
+import { freeRetryLeft, tryAgain } from './again'
 
 export function Missing() {
   return (
@@ -50,7 +52,7 @@ function Ready({ design: d, example }: { design: Design; example?: Example }) {
     const t = setTimeout(() => changeOnline(d.code, d.key!, JSON.parse(said)).catch((e) => console.warn('not updated online:', e)), 1200)
     return () => clearTimeout(t)
   }, [said, d.online, d.key, d.code])
-  const [looks, setLooks] = useState<'' | 'yes' | 'no'>('')
+  const looks = useLooks(d)
   const ready = !example && stage === 'ready'
 
   if (!example && stage === 'waiting')
@@ -123,11 +125,14 @@ function Ready({ design: d, example }: { design: Design; example?: Example }) {
         {!example && stage === 'preview' && !isSample && (
           <div className="looks">
             <span>Does it look like your drawing?</span>
-            <button className="second" aria-pressed={looks === 'yes'} onClick={() => setLooks('yes')}>Yes, close enough</button>
-            <button className="second" aria-pressed={looks === 'no'} onClick={() => setLooks('no')}>Not quite</button>
+            <button className="second" aria-pressed={looks.answer === 'yes'} onClick={() => looks.say('yes')}>Yes, close enough</button>
+            <button className="second" aria-pressed={looks.answer === 'no'} onClick={() => looks.say('no')}>Not quite</button>
           </div>
         )}
-        {looks === 'no' && <NotQuite />}
+        {!example && !isSample && stage === 'preview' && looks.answer === 'yes' && toy && !person && (
+          <p className="note">Lovely. <button className="plain" onClick={() => document.getElementById('make')?.scrollIntoView({ behavior: 'smooth' })}>Start with the free piece below</button>, and order the whole pattern when you're ready.</p>
+        )}
+        {!example && !isSample && looks.answer === 'no' && <NotQuite design={d} why={looks.why} tick={looks.tick} />}
         {person && <p className="note">This one needs a person before we can show its pieces. The shape is there, but our calculator couldn't split it into pieces we'd want to crochet.</p>}
       </section>
 
@@ -146,7 +151,7 @@ function Ready({ design: d, example }: { design: Design; example?: Example }) {
               : <p className="soft">We couldn't keep this one online, so the code opens it only here: same device, same browser.</p>)}
             {!isSample && d.key && <button className="plain" onClick={async () => { if (fixed && !confirm('You ordered this pattern. If you delete it, the web page and Follow Along are gone for good, and we can\'t bring them back. Delete it?')) return; if (d.online) await deleteOnline(d.code, d.key!).catch((e) => console.warn(e)); await deleteDesign(d.code); go('/') }}>Delete this design now</button>}
           </div>
-          {stage === 'preview' && !person && toy && <Order code={d.code} attach={!isSample && !d.online} save={() => { if (d.online && d.key) changeOnline(d.code, d.key, choices).catch(() => {}) }} looksWrong={looks === 'no'} inches={inches} rest="Every piece, every round" gauge={own ? `your gauge (${own.st} stitches, ${own.rows} rounds)` : 'worsted yarn'} />}
+          {stage === 'preview' && !person && toy && <Order code={d.code} attach={!isSample && !d.online} save={() => { if (d.online && d.key) changeOnline(d.code, d.key, choices).catch(() => {}) }} looksWrong={looks.answer === 'no'} inches={inches} rest="Every piece, every round" gauge={own ? `your gauge (${own.st} stitches, ${own.rows} rounds)` : 'worsted yarn'} />}
         </section>
       )}
     </main>
@@ -184,26 +189,45 @@ function Order({ code, attach, save, inches, rest, gauge, looksWrong }: { code: 
   )
 }
 
-const TIPS: [string, string][] = [
-  ['A part is missing', 'Close its outline fully, so it reads as a shape and not a loose line.'],
-  ['Parts are stuck together', 'Leave a clear gap between the arms and the body.'],
-  ['The proportions are off', 'Draw it straight from the front, with nothing hidden behind.'],
-  ["It's a different thing entirely", 'Say what it is in a few plain words, like "a round bunny with long ears".'],
-]
+type Looks = { answer: '' | 'yes' | 'no'; why: Why[] }
+/** "Does it look like your drawing?": remembered on this device, counted, and kept with the design online. */
+function useLooks(d: Design) {
+  const where = `muniLooks:${d.code}`
+  const [looks, setLooks] = useState<Looks>(() => { try { return { answer: '', why: [], ...JSON.parse(localStorage.getItem(where) ?? '{}') } } catch { return { answer: '', why: [] } } })
+  const keep = (next: Looks) => {
+    setLooks(next)
+    try { localStorage.setItem(where, JSON.stringify(next)) } catch { /* private window */ }
+    if (d.online && d.key && next.answer) looksOnline(d.code, d.key, next.answer, next.why).catch((e) => console.warn('answer not kept online:', e))
+  }
+  return {
+    ...looks,
+    say: (answer: 'yes' | 'no') => { if (answer !== looks.answer) { trackLooks(answer); keep({ ...looks, answer }) } },
+    tick: (why: Why) => {
+      if (looks.why.includes(why)) return keep({ ...looks, why: looks.why.filter((w) => w !== why) })
+      trackLooks(why)
+      keep({ ...looks, why: [...looks.why, why] })
+    },
+  }
+}
 
-function NotQuite() {
-  const [picked, setPicked] = useState<number[]>([])
+function NotQuite({ design: d, why, tick }: { design: Design; why: Why[]; tick: (why: Why) => void }) {
+  // The server lets the maker of an online design try it again once for free.
+  const free = freeRetryLeft(d)
   return (
     <div className="not-quite">
       <p>The AI guesses the sides your drawing doesn't show, so it can miss. What's wrong?</p>
-      {TIPS.map(([what, tip], i) => (
-        <label key={what} className="agree">
-          <input type="checkbox" checked={picked.includes(i)} onChange={() => setPicked(picked.includes(i) ? picked.filter((x) => x !== i) : [...picked, i])} />
-          <span>{what}{picked.includes(i) && <em>{tip}</em>}</span>
+      {NOT_QUITE.map((r) => (
+        <label key={r.why} className="agree">
+          <input type="checkbox" checked={why.includes(r.why)} onChange={() => tick(r.why)} />
+          <span>{r.what}{why.includes(r.why) && <em>{r.tip}</em>}</span>
         </label>
       ))}
-      <Link to="/#upload" className="button second">Try again with a drawing</Link>
-      <p className="soft">Counts as 1 of today's previews.</p>
+      <div className="row">
+        <button className="main" onClick={() => tryAgain(d, why, free)}>Try again with this drawing</button>
+        <Link to="/#upload" className="button second">Use a new drawing</Link>
+      </div>
+      <p className="soft">{free ? 'Trying this drawing again is free once. A new drawing counts as 1 of today\'s previews.' : 'Counts as 1 of today\'s previews.'}</p>
+      {d.online && <p className="soft">We may look at this design to see what went wrong, so we can make previews better.</p>}
     </div>
   )
 }

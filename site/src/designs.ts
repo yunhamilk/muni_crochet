@@ -25,6 +25,8 @@ export interface Design {
   seed: number
   /** What was typed into "What is it?" */
   what?: string
+  /** Made with "Try again" after the preview of this design didn't look right. */
+  retryOf?: string
   /** Proves the online copy is yours (only in the browser that made it). */
   key?: string
   /** Kept online, so its code opens anywhere. */

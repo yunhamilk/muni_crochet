@@ -4,7 +4,7 @@
 // an HF_TOKEN, or if there is no AI of our own (a plain copy of the site).
 
 import { run } from './designs'
-import { notCounted, ServerError, startShape, waitForShape } from './online'
+import { notCounted, ServerError, startShape, waitForShape, type Retry } from './online'
 import type { Shape } from './pipeline'
 
 export type Trouble = 'limit' | 'toomany' | 'human' | 'off' | 'messy' | 'stopped'
@@ -16,7 +16,8 @@ export class AiError extends Error {
   }
 }
 
-export async function shapeFromDrawing(picture: string, what: string, seed: number, human: string | null, say: (message: string) => void, signal: AbortSignal): Promise<Shape> {
+/** `retry`: trying a design again after "Not quite", which the server lets its maker do once for free. */
+export async function shapeFromDrawing(picture: string, what: string, seed: number, human: string | null, say: (message: string) => void, signal: AbortSignal, retry?: Retry): Promise<Shape> {
   let glb: ArrayBuffer | null = null
   let counted = false
   try {
@@ -24,7 +25,7 @@ export async function shapeFromDrawing(picture: string, what: string, seed: numb
     const sketch = await sketchToBlob(picture)
     try {
       say('Building the 3D shape…')
-      const { glb: made, wait } = await startShape(sketch, what, seed, human, signal)
+      const { glb: made, wait } = await startShape(sketch, what, seed, human, signal, retry)
       counted = true
       if (made) glb = made
       else if (wait) glb = await waitForShape(wait, say, signal)
@@ -43,7 +44,7 @@ export async function shapeFromDrawing(picture: string, what: string, seed: numb
     if (e instanceof AiError) throw e
     const message = e instanceof Error ? e.message : String(e)
     console.warn('AI service:', message)
-    if (counted) await notCounted()
+    if (counted) await notCounted(retry)
     throw new AiError(/quota|allowance|runs limit/i.test(message) ? 'limit' : 'off', message)
   }
   say('Finding the pieces to crochet…')
@@ -51,7 +52,7 @@ export async function shapeFromDrawing(picture: string, what: string, seed: numb
     return await run<Shape>({ do: 'analyse', glb })
   } catch (e) {
     console.warn('Pieces:', e)
-    if (counted) await notCounted()
+    if (counted) await notCounted(retry)
     throw new AiError('messy', String(e))
   }
 }

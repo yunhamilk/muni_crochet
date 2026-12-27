@@ -26,6 +26,7 @@ function database(): Db {
         const s = sqlite.prepare(sql)
         return {
           first: async <T>() => ((v.length ? s.get(named) : s.get()) as T | undefined) ?? null,
+          all: async <T>() => ({ results: (v.length ? s.all(named) : s.all()) as T[] }),
           run: async () => (v.length ? s.run(named) : s.run()),
         }
       },

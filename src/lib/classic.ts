@@ -21,7 +21,7 @@ import { circle, ringAxis, ringCenter } from './followAlong'
 import { nameParts, pieceShape, pieceShapes, roundsField, type PieceShape } from './partPattern'
 import type { PartGrouping } from './parts'
 import { closeOff, DEFAULT_GAUGE, type Gauge, type PatternPiece, type PatternResult } from './pieces'
-import { findHat, findRoundBody, measureHat, outsideBy, patchesOf, roundUnderHat, splitAtBody, type RoundBody } from './roundBody'
+import { findHat, findRoundBody, measureHat, outsideBy, patchesOf, roundUnderHat, splitAtBody, withoutStrays, type RoundBody } from './roundBody'
 import type { MeshData } from './slice'
 import { MAGIC_RING } from './stitches'
 
@@ -42,6 +42,8 @@ const WOBBLE = 4
 const WOBBLE_STITCHES = 3.6
 /** A piece this much thinner than it is wide is worked as a tube and flattened. */
 const FLAT = 0.62
+/** A round dish this shallow for its width, on a torso under a head, is its hip (see classicPattern). */
+const HIPS = 0.4
 
 /** The outline of a piece as a round form: the ring at each distance `s` along the fabric. */
 interface Outline {
@@ -344,14 +346,21 @@ export function classicPattern(placed: MeshData, found: PartGrouping, gauge: Gau
   const row = gauge.rowHeight
   // The body is measured with the limbs found so far taken off, so they don't make it fatter.
   const measureBody = (faceParts: Int32Array | number[]) => findRoundBody(pieceShape(placed, faceParts as Int32Array, 0, -1, found.parts.length).mesh, SMOOTH_ROWS * row)
-  let bare = measureBody(found.faceParts)
+  // A head on a torso: both make the body (see trunkOf). Toys like that are handled a little differently below.
+  const trunk = trunkOf(found)
+  const headOnTorso = trunk.size > 1
+  const asBody = (extra: Set<number>) => found.faceParts.map((f) => (trunk.has(f) || extra.has(f) ? 0 : f))
+  let bare = measureBody(asBody(new Set()))
   // Some of those "limbs" are only patches of the body's own surface. Put them back and measure again.
   // (Only done for a toy with a hat so far: there they bite into the head.)
   const patches = bare && findHat(placed, found, bare) ? patchesOf(placed, bare, found, row) : new Set<number>()
-  if (patches.size) bare = measureBody(found.faceParts.map((f) => (patches.has(f) ? 0 : f))) ?? bare
+  if (patches.size) bare = measureBody(asBody(patches)) ?? bare
   const hat = bare && findHat(placed, found, bare)
   const body = bare && hat ? roundUnderHat(bare, hat) : bare
-  const grouping = body ? splitAtBody(placed, body, row, hat) : found
+  // For a head on a torso, stray triangles go back to the body. (Doing it for every toy would change
+  // patterns already made, so it waits for a check of its own: decision 42 in docs/product/decisions.md.)
+  const split = body && splitAtBody(placed, body, row, hat)
+  const grouping = !split ? found : headOnTorso ? withoutStrays(placed, split) : split
   // Each limb is cut out as if it were the only one, so where two touch, both still end at the body.
   const shapes = !body ? pieceShapes(placed, grouping) : grouping.parts.map((p) => p.id === 0 ? pieceShape(placed, grouping.faceParts, 0, -1, grouping.parts.length)
     : pieceShape(placed, grouping.faceParts.map((f) => (f === p.id ? 1 : 0)), 1, 0, 2))
@@ -383,7 +392,9 @@ export function classicPattern(placed: MeshData, found: PartGrouping, gauge: Gau
     if (o && body && p.parent === 0 && !worn.has(p.id)) settle(o, body, row)
     const counts = o ? countsOf(o, gauge) : []
     // A shallow dish on the front is the bulge of a face, not a part: the round body stands in for it.
-    if (o && p.id !== 0 && !worn.has(p.id) && shallow(o, 0.85) && onFront(shapes, p.id, low, tall)) continue
+    // So are the hips of a torso under a head: a torso is flatter than round, so they stand out from the
+    // round body as low, round dishes. (A wing is a dish too, but a flat one.)
+    if (o && p.id !== 0 && !worn.has(p.id) && ((shallow(o, 0.85) && onFront(shapes, p.id, low, tall)) || (headOnTorso && !o.flat && shallow(o, HIPS)))) continue
     if (!o || counts.length < MIN_ROUNDS || (Math.max(0, ...counts) < 12 && counts.length < CORD)) {
       dropped++
       continue
@@ -439,6 +450,18 @@ export function classicPattern(placed: MeshData, found: PartGrouping, gauge: Gau
   })
   const warnings = dropped ? [`${dropped} tiny piece${dropped > 1 ? 's were' : ' was'} too small to crochet and left out.`] : []
   return { pieces, warnings, maxLoops: parts.length }
+}
+
+/**
+ * The parts that make up the body. Part 0 of `found` is where its cuts
+ * started, which is usually the body. But when the head comes out as part 0,
+ * the torso it sits on is a bigger part joined to it: then the two together
+ * are the body, worked as one piece from the bottom up.
+ */
+function trunkOf(found: PartGrouping): Set<number> {
+  const trunk = new Set([0])
+  for (const p of found.parts) if (p.parent === 0 && p.area > found.parts[0].area) trunk.add(p.id)
+  return trunk
 }
 
 /** A hat is always the first part after the body (splitAtBody). */

@@ -118,6 +118,21 @@ dialog::backdrop { background: rgb(43 45 47 / 0.45); }
 .drop.form p { margin: 4px 0 12px; }
 .drop .plain { min-height: 32px; }
 .drop.form > form > label:not(.agree) { display: block; margin-top: 8px; }
+.drop:not(.form) { display: grid; gap: 20px; }
+.drop-tips { text-align: left; border-top: 1.5px solid var(--hair); padding-top: 16px; font-size: 0.92rem; }
+.drop-tips h3 { font-size: 1rem; margin: 0 0 6px; }
+.drop-tips ul { margin: 0 0 8px; padding-left: 1.2em; }
+.drop-tips li + li { margin-top: 2px; }
+.drop .drop-sample { margin: 0; }
+.again ul { margin: 6px 0 0; padding-left: 1.2em; }
+.again p { margin: 0; }
+.tip-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-block: 8px 20px; padding: 0; list-style: none; }
+.tip-strip img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; background: #fff; border: 1.5px solid var(--hair); border-radius: 8px; }
+.tip-strip p { margin: 6px 0 0; font-size: 0.92rem; }
+.misses { list-style: none; padding: 0; }
+.misses li { display: grid; grid-template-columns: 96px 1fr; gap: 16px; padding-block: 16px; border-top: 1.5px solid var(--hair); }
+.misses img { width: 96px; height: 96px; object-fit: contain; background: #fff; border: 1.5px solid var(--hair); border-radius: 8px; }
+.misses p { margin: 0 0 4px; }
 .mine { display: block; width: 100%; max-height: 260px; object-fit: contain; background: #fff; border: 1.5px solid var(--hair); margin-block: 8px 12px; }
 .ticket { position: relative; display: flex; align-items: center; gap: 16px; background: var(--white); border: 1.5px solid var(--pencil); border-radius: 8px; padding: 16px 20px 16px 44px; }
 .ticket::before { content: ''; position: absolute; left: 16px; top: 50%; width: 14px; height: 14px; margin-top: -7px; border: 1.5px solid var(--pencil); border-radius: 50%; background: var(--paper); }

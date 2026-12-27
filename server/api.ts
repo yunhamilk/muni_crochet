@@ -24,7 +24,7 @@
 //   DB               The D1 database (binding). Without it nothing is saved online.
 
 export interface Db {
-  prepare(sql: string): { bind(...v: unknown[]): { first<T>(): Promise<T | null>; run(): Promise<unknown> } }
+  prepare(sql: string): { bind(...v: unknown[]): { first<T>(): Promise<T | null>; all<T>(): Promise<{ results: T[] }>; run(): Promise<unknown> } }
 }
 export interface Env {
   DB?: Db
@@ -61,10 +61,12 @@ export async function handle(request: Request, env: Env): Promise<Response> {
     if (route === 'POST wake') return json(await wake(request, env))
     if (route === 'POST failed') return json(await failed(request, env))
     if (what === 'limits' && (request.method === 'GET' || request.method === 'POST')) return await ownerLimits(request, env)
+    if (route === 'GET misses') return await misses(request, env)
     if (route === 'POST colors') return await colors(request, env)
     if (route === 'POST design' && !code) return await saveDesign(request, env)
     if (what === 'design' && CODE.test(code ?? '')) {
       if (request.method === 'GET') return await readDesign(request, env, code, part)
+      if (request.method === 'POST' && part === 'looks') return await saveLooks(request, env, code)
       if (request.method === 'PATCH') return await changeDesign(request, env, code)
       if (request.method === 'DELETE') return await removeDesign(request, env, code)
     }
@@ -114,7 +116,7 @@ async function visitor(request: Request, env: Env): Promise<string> {
 
 const memory = new Map<string, number>()
 /** Count one use. False (and not counted) once the limit is reached. */
-async function countUse(env: Env, who: string, limit: number): Promise<boolean> {
+async function countUse(env: Env, who: string, limit: number, day = today()): Promise<boolean> {
   if (!env.DB) {
     // Without a database, a rough count that forgets now and then.
     const k = `${who}|${today()}`
@@ -126,12 +128,12 @@ async function countUse(env: Env, who: string, limit: number): Promise<boolean> 
   }
   // One statement, so many requests at once can't slip past.
   const row = await (await db(env)).prepare('INSERT INTO uses (who, day, n) VALUES (?1, ?2, 1) ON CONFLICT (who, day) DO UPDATE SET n = n + 1 WHERE n < ?3 RETURNING n')
-    .bind(who, today(), limit).first<{ n: number }>()
+    .bind(who, day, limit).first<{ n: number }>()
   return row !== null
 }
-async function giveBack(env: Env, who: string) {
+async function giveBack(env: Env, who: string, day = today()) {
   if (!env.DB) { const k = `${who}|${today()}`; memory.set(k, Math.max(0, (memory.get(k) ?? 1) - 1)); return }
-  await (await db(env)).prepare('UPDATE uses SET n = n - 1 WHERE who = ?1 AND day = ?2 AND n > 0').bind(who, today()).run()
+  await (await db(env)).prepare('UPDATE uses SET n = n - 1 WHERE who = ?1 AND day = ?2 AND n > 0').bind(who, day).run()
 }
 async function used(env: Env, who: string): Promise<number> {
   if (!env.DB) return memory.get(`${who}|${today()}`) ?? 0
@@ -213,7 +215,11 @@ async function tellOnce(env: Env, request: Request, subject: string, title: stri
 async function failed(request: Request, env: Env) {
   const who = await visitor(request, env)
   if (!(await countUse(env, `failed ${who}`, 5))) return { returned: false }
-  await giveBack(env, `preview ${who}`)
+  // A free try again gives back that free try, not one of the visitor's previews.
+  const { code, key } = ((await request.json().catch(() => ({}))) ?? {}) as { code?: string; key?: string }
+  const retry = CODE.test(code ?? '') && env.DB ? await (await db(env)).prepare('SELECT owner FROM designs WHERE code = ?1').bind(code).first<Row>() : null
+  if (retry && retry.owner === await hash(String(key))) await giveBack(env, `retry ${code}`, 'always')
+  else await giveBack(env, `preview ${who}`)
   return { returned: true }
 }
 
@@ -287,8 +293,11 @@ async function startShape(request: Request, env: Env): Promise<Response> {
   if (!(picture instanceof Blob) || picture.size > 3_000_000 || !what.trim()) throw new Refused(400, 'bad request')
   await human(env, form.get('human') as string | null, request)
   const me = `preview ${await visitor(request, env)}`
+  const free = await freeRetry(env, String(form.get('retry') ?? ''), String(form.get('key') ?? ''))
+  // A preview that didn't happen isn't counted.
+  const giveBackMine = () => free ? giveBack(env, `retry ${free}`, 'always') : giveBack(env, me)
   const mine = await forOne(env)
-  if (!(await countUse(env, me, mine))) {
+  if (!free && !(await countUse(env, me, mine))) {
     await tellOnce(env, request, `person ${mine}`, `Someone used all ${mine} of their previews`, 'It may be a keen visitor, or several people on the same Wi-Fi. You can allow more for today.')
     throw new Refused(429, 'too many')
   }
@@ -299,7 +308,7 @@ async function startShape(request: Request, env: Env): Promise<Response> {
   if (!(await countUse(env, 'preview everyone', limit))) {
     await tellOnce(env, request, `full ${limit}`, `All ${limit} previews are used up`, 'New visitors are asked to come back tomorrow. Open this to add more for today.')
     if (token) return json({ direct: true })
-    await giveBack(env, me)
+    await giveBackMine()
     throw new Refused(503, 'full')
   }
   // A word of warning while there's still time to add more.
@@ -310,7 +319,7 @@ async function startShape(request: Request, env: Env): Promise<Response> {
   if (made) return made
   if (!token) {
     await giveBack(env, 'preview everyone')
-    await giveBack(env, me)
+    await giveBackMine()
     throw new Refused(503, 'down')
   }
   const auth = { authorization: `Bearer ${token}` }
@@ -336,7 +345,24 @@ async function startShape(request: Request, env: Env): Promise<Response> {
   }
 }
 
+/**
+ * The maker of a design that "doesn't look like my drawing" may try it again once without it counting
+ * as one of their previews (not again for the design that made). It still counts towards everyone's daily
+ * total. The design's code, or null.
+ */
+async function freeRetry(env: Env, code: string, key: string): Promise<string | null> {
+  if (!CODE.test(code) || !env.DB) return null
+  const r = await (await db(env)).prepare('SELECT owner, made, status, meta FROM designs WHERE code = ?1').bind(code).first<Row>()
+  const m = r && JSON.parse(r.meta) as Meta
+  // Once per design, and not again for the design that free try made.
+  if (!r || !m || expired(r) || r.owner !== await hash(key) || m.looks?.answer !== 'no' || m.retryOf) return null
+  return (await countUse(env, `retry ${code}`, 1, 'always')) ? code : null
+}
+
 // --- Designs ---
+const WHY = ['missing', 'stuck', 'proportions', 'different']
+/** What the server reads in a design's meta (the page keeps more there). */
+interface Meta { name?: string; what?: string; retryOf?: string; looks?: { answer: 'yes' | 'no'; why: string[] } }
 interface Row { code: string; owner: string; made: number; status: string; meta: string; picture: string; shape: string }
 const expired = (r: Row) => r.status === 'new' && Date.now() - r.made > KEEP_DAYS * 864e5
 
@@ -400,6 +426,32 @@ async function changeDesign(request: Request, env: Env, code: string): Promise<R
   await (await db(env)).prepare('UPDATE designs SET meta = ?2 WHERE code = ?1').bind(code, meta).run()
   return json({ saved: true })
 }
+/** "Does it look like your drawing?", kept with the design so the owner can see what went wrong. */
+async function saveLooks(request: Request, env: Env, code: string): Promise<Response> {
+  const r = await mine(request, env, code)
+  const b = (await request.json()) as { answer?: unknown; why?: unknown }
+  const why = Array.isArray(b.why) ? WHY.filter((w) => (b.why as unknown[]).includes(w)) : []
+  if (b.answer !== 'yes' && b.answer !== 'no') throw new Refused(400, 'bad request')
+  const meta = JSON.stringify({ ...JSON.parse(r.meta), looks: { answer: b.answer, why: b.answer === 'no' ? why : [] } })
+  await (await db(env)).prepare('UPDATE designs SET meta = ?2 WHERE code = ?1').bind(code, meta).run()
+  return json({ saved: true })
+}
+
+export interface Miss { code: string; made: number; name: string; what: string; why: string[]; picture: string; /** The free try again, if there was one, and what its maker said. */ again?: { code: string; answer?: 'yes' | 'no' } }
+/** For the owner: the latest previews that didn't look like the drawing. */
+async function misses(request: Request, env: Env): Promise<Response> {
+  await owner(request, env)
+  const d = await db(env)
+  const { results } = await d.prepare("SELECT code, made, status, meta, picture FROM designs WHERE json_extract(meta, '$.looks.answer') = 'no' ORDER BY made DESC LIMIT 15").bind().all<Row>()
+  const list: Miss[] = []
+  for (const r of results.filter((r) => !expired(r))) {
+    const m = JSON.parse(r.meta) as Meta
+    const again = await d.prepare("SELECT code, meta FROM designs WHERE json_extract(meta, '$.retryOf') = ?1 ORDER BY made LIMIT 1").bind(r.code).first<Row>()
+    list.push({ code: r.code, made: r.made, name: m.name ?? '', what: m.what ?? '', why: m.looks?.why ?? [], picture: r.picture, again: again ? { code: again.code, answer: (JSON.parse(again.meta) as Meta).looks?.answer } : undefined })
+  }
+  return json(list)
+}
+
 async function removeDesign(request: Request, env: Env, code: string): Promise<Response> {
   await mine(request, env, code)
   await (await db(env)).prepare('DELETE FROM designs WHERE code = ?1').bind(code).run()

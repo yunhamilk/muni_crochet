@@ -6,6 +6,7 @@
 // Whatever then reaches clearly beyond that round body is a piece of its own,
 // to be crocheted separately and sewn on.
 
+import { triangleGroups } from './meshPrep'
 import type { PartGrouping } from './parts'
 import type { MeshData } from './slice'
 
@@ -351,6 +352,26 @@ const SADDLE_SHARE = 0.3
 /** Smallest bump worth making (in rounds squared), and the biggest share of the body one can be. */
 const BUMP_AREA = 9
 const BUMP_SHARE = 0.3
+
+/**
+ * Give stray triangles back to the body. A piece's triangles can include a
+ * few that don't touch the rest of it; a piece must be one piece of fabric, or
+ * its rounds can't be measured and it's left out.
+ */
+export function withoutStrays(placed: MeshData, grouping: PartGrouping): PartGrouping {
+  const faceParts = Int32Array.from(grouping.faceParts)
+  for (const part of grouping.parts) {
+    if (part.id === 0) continue
+    const faces: number[] = []
+    faceParts.forEach((f, t) => { if (f === part.id) faces.push(t) })
+    const group = triangleGroups(placed.index!, faces)
+    const sizes: number[] = []
+    for (const g of group) sizes[g] = (sizes[g] ?? 0) + 1
+    const main = sizes.indexOf(Math.max(...sizes))
+    faces.forEach((t, i) => { if (group[i] !== main) faceParts[t] = 0 })
+  }
+  return { parts: grouping.parts, faceParts }
+}
 
 function triangleArea(p: ArrayLike<number>, v: number[]): number {
   const [a, b, c] = v.map((i) => [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]])

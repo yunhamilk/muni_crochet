@@ -34,18 +34,22 @@ export const askColors = (body: unknown) => ask<Answer>('colors', send('POST', b
 export const wakeAi = () => { fetch('/api/wake', { method: 'POST' }).catch(() => {}) }
 
 /** A preview didn't work out, and it wasn't the visitor's doing: don't count it. */
-export const notCounted = () => fetch('/api/failed', { method: 'POST' }).then(() => {}, () => {})
+export const notCounted = (retry?: Retry) => fetch('/api/failed', send('POST', retry ?? {})).then(() => {}, () => {})
+
+/** Trying a design again: its code, and its key to show it's yours. */
+export interface Retry { code: string; key: string }
 
 /**
  * Ask for a 3D shape. Counts as one of the visitor's previews for the day.
  * Answers with the shape, or with an address to wait at, or neither.
  */
-export async function startShape(picture: Blob, what: string, seed: number, human: string | null, signal: AbortSignal): Promise<{ glb?: ArrayBuffer; wait?: string; direct?: boolean }> {
+export async function startShape(picture: Blob, what: string, seed: number, human: string | null, signal: AbortSignal, retry?: Retry): Promise<{ glb?: ArrayBuffer; wait?: string; direct?: boolean }> {
   const form = new FormData()
   form.append('picture', picture, 'drawing.png')
   form.append('what', what)
   form.append('seed', String(seed))
   if (human) form.append('human', human)
+  if (retry) { form.append('retry', retry.code); form.append('key', retry.key) }
   const r = await fetch('/api/shape', { method: 'POST', body: form, signal })
   const type = r.headers.get('content-type') ?? ''
   if (r.ok && type.includes('gltf')) return { glb: await r.arrayBuffer() }
@@ -122,11 +126,11 @@ export async function textToShape(text: string): Promise<Shape> {
 
 // --- Designs ---
 export type OrderStatus = 'new' | 'ordered' | 'ready'
-interface Kept { code: string; made: number; status: OrderStatus; picture: string; meta: { name: string; what?: string; inches: number; color: string; seed: number; choices?: Choices } }
+interface Kept { code: string; made: number; status: OrderStatus; picture: string; meta: { name: string; what?: string; inches: number; color: string; seed: number; retryOf?: string; choices?: Choices; looks?: unknown } }
 
 /** Keep a design online under its code. `key` proves later that it's yours. */
 export async function keepOnline(d: Design, key: string): Promise<void> {
-  const meta = { name: d.name, what: d.what, inches: d.inches, color: d.color, seed: d.seed }
+  const meta = { name: d.name, what: d.what, inches: d.inches, color: d.color, seed: d.seed, retryOf: d.retryOf }
   await ask('design', send('POST', { code: d.code, key, meta, picture: d.picture, shape: await shapeToText(d.shape) }))
 }
 export async function readOnline(code: string): Promise<{ design: Design; choices?: Choices; status: OrderStatus } | null> {
@@ -134,7 +138,7 @@ export async function readOnline(code: string): Promise<{ design: Design; choice
     const k = await ask<Kept>(`design/${code}`)
     const r = await fetch(`/api/design/${code}/shape`)
     if (!r.ok) return null
-    const { choices, ...meta } = k.meta
+    const { choices, looks: _, ...meta } = k.meta
     return { design: { ...meta, code, picture: k.picture, made: k.made, shape: await textToShape(await r.text()) }, choices, status: k.status }
   } catch (e) {
     if (e instanceof ServerError && e.status !== 404) console.warn('designs online:', e.message)
@@ -150,4 +154,5 @@ export async function patternOnline(code: string): Promise<string | null> {
   return r.text()
 }
 export const changeOnline = (code: string, key: string, choices: Choices) => ask(`design/${code}`, send('PATCH', choices, { 'x-design-key': key }))
+export const looksOnline = (code: string, key: string, answer: 'yes' | 'no', why: string[]) => ask(`design/${code}/looks`, send('POST', { answer, why }, { 'x-design-key': key }))
 export const deleteOnline = (code: string, key: string) => ask(`design/${code}`, { method: 'DELETE', headers: { 'x-design-key': key } })

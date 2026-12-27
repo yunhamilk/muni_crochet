@@ -1,9 +1,11 @@
 // For the owner only (/owner): today's previews, and room for more. Opens with
 // the admin key, so it works from a phone when a notification arrives.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { leaveMeOut } from '../../src/analytics'
-import type { Limits } from '../../server/api'
+import type { Limits, Miss } from '../../server/api'
+import { Link } from './parts'
+import { NOT_QUITE } from './tips'
 
 /** What a preview costs on Modal at most, when each visitor comes on their own (docs/launch.md). */
 const CENTS = 2.2
@@ -78,8 +80,10 @@ export function Owner() {
         {extraPerson > 0 && <button className="plain" disabled={busy} onClick={() => ask({ extraPerson: 0 }, 'Back to the usual number.')}>Take back</button>}
       </div>
 
+      <Misses adminKey={key} />
+
       <h2>Visitors</h2>
-      <p>Visits, previews, copied codes and Etsy clicks are on <a href="https://cloud.umami.is">cloud.umami.is</a>. This device isn't counted any more, now that you've opened this page on it.</p>
+      <p>Visits, previews, copied codes, Etsy clicks and answers to "Does it look like your drawing?" are on <a href="https://cloud.umami.is">cloud.umami.is</a>. This device isn't counted any more, now that you've opened this page on it.</p>
 
       <h2>Notifications</h2>
       <div className="row">
@@ -87,5 +91,35 @@ export function Owner() {
         <button className="plain" onClick={forget}>Forget the key on this device</button>
       </div>
     </main>
+  )
+}
+
+/** The latest previews whose makers said "Not quite", to see what goes wrong. */
+function Misses({ adminKey }: { adminKey: string }) {
+  const [list, setList] = useState<Miss[] | null>(null)
+  useEffect(() => {
+    fetch('/api/misses', { headers: { 'x-admin-key': adminKey } }).then((r) => (r.ok ? r.json() : [])).then(setList, () => setList([]))
+  }, [adminKey])
+  const reason = (w: string) => NOT_QUITE.find((r) => r.why === w)?.what ?? w
+  return (
+    <>
+      <h2>Previews that didn't look right</h2>
+      {!list ? <p className="soft">Looking…</p> : !list.length ? <p>None yet.</p> : (
+        <ul className="misses">
+          {list.map((m) => (
+            <li key={m.code}>
+              <img src={m.picture} alt="" />
+              <div>
+                <p><strong>{m.name}</strong> <span className="soft">"{m.what}", {new Date(m.made).toLocaleDateString()}</span></p>
+                <p>{m.why.length ? m.why.map(reason).join(', ') : 'No reason ticked'}</p>
+                <p className="soft"><Link to={`/design/${m.code}`}>Open {m.code}</Link>
+                  {m.again ? <> · Tried again: <Link to={`/design/${m.again.code}`}>{m.again.code}</Link> ({m.again.answer === 'yes' ? 'looked right' : m.again.answer === 'no' ? 'still not quite' : 'no answer'})</> : ' · Not tried again'}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="soft">Designs are deleted after 30 days, so older ones drop off the list.</p>
+    </>
   )
 }
