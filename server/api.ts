@@ -13,7 +13,7 @@
 //   HF_SPACE         Another copy of the same Space, e.g. your own (its .../gradio_api address).
 //   GEMINI_API_KEY   Colour themes from the drawing. Without it: our own themes.
 //   GEMINI_MODEL     Default gemini-3.5-flash-lite.
-//   ADMIN_KEY        A long password of your own, for marking orders as ready.
+//   ADMIN_KEY        A long password of your own, for the owner page and marking patterns as ready.
 //   TURNSTILE_SITE_KEY, TURNSTILE_SECRET   Cloudflare's "are you human" check.
 //   LIMIT_PREVIEWS   Previews per person per day (10).
 //   LIMIT_ALL        Previews a day on the owner's accounts, everyone together (150). The owner can change it at /owner.
@@ -62,11 +62,14 @@ export async function handle(request: Request, env: Env): Promise<Response> {
     if (route === 'POST failed') return json(await failed(request, env))
     if (what === 'limits' && (request.method === 'GET' || request.method === 'POST')) return await ownerLimits(request, env)
     if (route === 'GET misses') return await misses(request, env)
+    if (route === 'GET requests') return await requests(request, env)
+    if (route === 'POST requests' && CODE.test(code ?? '') && part === 'sent') return await sent(request, env, code)
     if (route === 'POST colors') return await colors(request, env)
     if (route === 'POST design' && !code) return await saveDesign(request, env)
     if (what === 'design' && CODE.test(code ?? '')) {
       if (request.method === 'GET') return await readDesign(request, env, code, part)
       if (request.method === 'POST' && part === 'looks') return await saveLooks(request, env, code)
+      if (request.method === 'POST' && part === 'request') return await askForPattern(request, env, code)
       if (request.method === 'PATCH') return await changeDesign(request, env, code)
       if (request.method === 'DELETE') return await removeDesign(request, env, code)
     }
@@ -94,6 +97,7 @@ async function db(env: Env): Promise<Db> {
     await d.prepare('CREATE TABLE IF NOT EXISTS uses (who TEXT, day TEXT, n INTEGER, PRIMARY KEY (who, day))').bind().run()
     await d.prepare('CREATE TABLE IF NOT EXISTS designs (code TEXT PRIMARY KEY, owner TEXT, made INTEGER, status TEXT, meta TEXT, picture TEXT, shape TEXT)').bind().run()
     await d.prepare('CREATE TABLE IF NOT EXISTS patterns (code TEXT PRIMARY KEY, pattern TEXT)').bind().run()
+    await d.prepare('CREATE TABLE IF NOT EXISTS requests (code TEXT PRIMARY KEY, email TEXT, asked INTEGER)').bind().run()
   })()
   try { await ready } catch (e) { ready = null; throw e }
   return d
@@ -452,10 +456,49 @@ async function misses(request: Request, env: Env): Promise<Response> {
   return json(list)
 }
 
+// --- The full pattern, free by email ---
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+/**
+ * The maker asks for the checked pattern. The design is kept as it is on their page, for good
+ * ('ordered'), and their email waits for the owner, who checks the pattern, sends the PDF
+ * themselves, and marks it sent, which deletes the email.
+ */
+async function askForPattern(request: Request, env: Env, code: string): Promise<Response> {
+  const r = await mine(request, env, code)
+  const b = (await request.json()) as { email?: unknown; choices?: unknown }
+  const email = typeof b.email === 'string' ? b.email.trim() : ''
+  if (!EMAIL.test(email) || email.length > 200) throw new Refused(400, 'bad email')
+  if (r.status !== 'new') throw new Refused(409, 'already ordered')
+  if (!(await countUse(env, `request ${await visitor(request, env)}`, 10))) throw new Refused(429, 'too many')
+  const meta = JSON.stringify({ ...JSON.parse(r.meta), choices: b.choices ?? (JSON.parse(r.meta) as { choices?: unknown }).choices })
+  if (meta.length > 8000) throw new Refused(400, 'bad request')
+  const d = await db(env)
+  await d.prepare("UPDATE designs SET meta = ?2, status = 'ordered' WHERE code = ?1").bind(code, meta).run()
+  await d.prepare('INSERT INTO requests (code, email, asked) VALUES (?1, ?2, ?3) ON CONFLICT (code) DO UPDATE SET email = ?2, asked = ?3').bind(code, email, Date.now()).run()
+  // A note on the owner's phone, at most 20 a day. Says nothing about the person.
+  if (setting(env, 'ALERT_TOPIC') && (await countUse(env, 'told request', 20))) await notify(env, request, 'New pattern request', 'Someone asked for their full pattern. Open your owner page.')
+  return json({ asked: true })
+}
+
+export interface PatternRequest { code: string; email: string; asked: number; status: string; name: string; picture: string }
+/** For the owner: who is waiting for their pattern, oldest first. */
+async function requests(request: Request, env: Env): Promise<Response> {
+  await owner(request, env)
+  const { results } = await (await db(env)).prepare('SELECT r.code, r.email, r.asked, d.status, d.meta, d.picture FROM requests r JOIN designs d ON d.code = r.code ORDER BY r.asked').bind().all<{ code: string; email: string; asked: number; status: string; meta: string; picture: string }>()
+  return json(results.map(({ meta, ...r }): PatternRequest => ({ ...r, name: (JSON.parse(meta) as Meta).name ?? '' })))
+}
+/** The owner has emailed the pattern: forget the email. */
+async function sent(request: Request, env: Env, code: string): Promise<Response> {
+  await owner(request, env)
+  await (await db(env)).prepare('DELETE FROM requests WHERE code = ?1').bind(code).run()
+  return json({ sent: true })
+}
+
 async function removeDesign(request: Request, env: Env, code: string): Promise<Response> {
   await mine(request, env, code)
   await (await db(env)).prepare('DELETE FROM designs WHERE code = ?1').bind(code).run()
   await (await db(env)).prepare('DELETE FROM patterns WHERE code = ?1').bind(code).run()
+  await (await db(env)).prepare('DELETE FROM requests WHERE code = ?1').bind(code).run()
   return json({ deleted: true })
 }
 

@@ -1,16 +1,16 @@
-// "Your design": the free preview, its code, and the way to Etsy. Examples use the same page.
+// "Your design": the free preview, its code, and asking for the full pattern. Examples use the same page.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { copy, deleteDate, ETSY_URL, go, pretend, SAMPLE_CODE, SHOP_OPEN, WHEN } from './app'
+import { deleteDate, go, pretend, SAMPLE_CODE, SEND_DAYS } from './app'
 import { ColorPicker } from './ColorPicker'
 import { colorOf, yarnName } from './colors'
 import { MakeIt } from './MakeIt'
-import { deleteDesign, useChoices, useDesign, useToy, type Design } from './designs'
+import { deleteDesign, saveDesign, useChoices, useDesign, useToy, type Choices, type Design } from './designs'
 import type { Example } from './examples'
-import { changeOnline, deleteOnline, looksOnline } from './online'
+import { askForPattern, changeOnline, deleteOnline, looksOnline, ServerError } from './online'
 import { CopyCode, Link, OpenByCode, Ticket, Turntable } from './parts'
 import { needsPerson, pieceLabel, pieceTotal, withLabels } from './toy'
-import { trackEtsyClick, trackLooks, type Why } from '../../src/analytics'
+import { trackLooks, trackStep, type Why } from '../../src/analytics'
 import { NOT_QUITE } from './tips'
 import { freeRetryLeft, tryAgain } from './again'
 
@@ -34,8 +34,11 @@ export function DesignPage({ id, example }: { id: string; example?: Example }) {
 
 function Ready({ design: d, example }: { design: Design; example?: Example }) {
   const { design: pretended } = pretend.use()
-  // The order's real state, unless the test menu pretends another.
-  const stage = pretended !== 'preview' ? pretended : d.status === 'ordered' || d.status === 'ready' ? d.status : 'preview'
+  // Asked for its pattern on this page just now.
+  const [asked, setAsked] = useState(false)
+  const status = asked ? 'ordered' : d.status
+  // The real state, unless the test menu pretends another.
+  const stage = pretended !== 'preview' ? pretended : status === 'ordered' || status === 'ready' ? status : 'preview'
   const isSample = d.code === SAMPLE_CODE
   const [choices, change, gauge] = useChoices(example ? example.id : d.code, d)
   const { inches, color, own } = choices
@@ -44,7 +47,7 @@ function Ready({ design: d, example }: { design: Design; example?: Example }) {
   const colors = toy?.pieces.map((p) => colorOf(choices.parts, color, p)) ?? []
   const asMade = inches === d.inches && !own && toy?.pieces.every((p) => colorOf(choices.parts, color, p) === colorOf(d.parts ?? {}, d.color, p))
 
-  // Keep the online copy in step, so the code always opens (and orders) what's on this page.
+  // Keep the online copy in step, so the code always opens (and asks for) what's on this page.
   const said = JSON.stringify(choices)
   const first = useRef(said)
   useEffect(() => {
@@ -65,8 +68,8 @@ function Ready({ design: d, example }: { design: Design; example?: Example }) {
       </main>
     )
 
-  // Ordered: the pattern is being made (or made) at this size, so it stays as it is.
-  const fixed = !example && (d.status === 'ordered' || d.status === 'ready')
+  // Asked for: the pattern is being checked (or is checked) at this size, so it stays as it is.
+  const fixed = !example && (status === 'ordered' || status === 'ready')
   const person = failed || (toy && !d.frozen && needsPerson(toy))
 
   return (
@@ -77,7 +80,7 @@ function Ready({ design: d, example }: { design: Design; example?: Example }) {
           {example ? <p>This is one of our examples. <Link to="/#upload">Add your drawing</Link></p>
             : <p className="head-code"><strong>{d.code}</strong> <CopyCode code={d.code} className="plain">Copy</CopyCode></p>}
         </div>
-        {!example && stage === 'ordered' && <p className="banner">Order received. We're working on your pattern. It will arrive through Etsy within 7 days.</p>}
+        {!example && stage === 'ordered' && <p className="banner">Thanks! Our designer is checking your pattern and will email it to you within {SEND_DAYS} days. Every piece below opens here then too.</p>}
         {ready && <p className="banner">Your Guided Pattern is ready. Every piece below is open. <Link to={`/follow/${d.code}`}>Start making</Link>, or <Link to={`/pattern/${d.code}`}>the whole pattern to print</Link>.</p>}
 
         <div className="design-top">
@@ -85,7 +88,7 @@ function Ready({ design: d, example }: { design: Design; example?: Example }) {
             <div className="sheet"><img src={d.picture} alt="The drawing" /></div>
             <figcaption><span>{example || isSample ? 'The drawing' : 'Your drawing'}</span></figcaption>
             <p className="soft">The pattern makes smooth, round forms, so small details can get lost.{toy?.notes.map((n) => ` ${n}`)}</p>
-            {!example && stage === 'preview' && !person && <p>Guided Pattern, {WHEN}: every round, checked by a person. <a href="#order">See what's in it</a></p>}
+            {!example && stage === 'preview' && !person && <p>The full Guided Pattern is free: every round, checked by our designer. <a href="#order">Ask for it</a></p>}
           </figure>
           <Turntable toy={toy} picture={d.picture} colors={colors} busy={busy} watchable={!person} example={!toy || asMade ? example : undefined} />
           <div className="facts">
@@ -95,7 +98,7 @@ function Ready({ design: d, example }: { design: Design; example?: Example }) {
                 <p><b>Height</b> {Number((toy.heightCm / 2.54).toFixed(1))} in ({Math.round(toy.heightCm)} cm)</p>
                 <p><b>Yarn</b> {own ? `Your own gauge: ${own.st} stitches, ${own.rows} rounds` : 'Worsted, 3.5 mm hook'}</p>
                 <ul className="yarns">{toy.pieces.map((p, i) => <li key={p.name}><i className="dot" style={{ background: colors[i] }} />{pieceLabel(p)}: {yarnName(colors[i])}</li>)}</ul>
-                <p className="soft">This is what you ordered, so it stays as it is. Want it in another size? Message us on Etsy.</p>
+                <p className="soft">This is the version you asked for, so it stays as it is. Want it in another size? Reply to our email.</p>
               </>
             )}
             {!fixed && <><div className="stepper" role="group" aria-label="Finished height">
@@ -130,7 +133,7 @@ function Ready({ design: d, example }: { design: Design; example?: Example }) {
           </div>
         )}
         {!example && !isSample && stage === 'preview' && looks.answer === 'yes' && toy && !person && (
-          <p className="note">Lovely. <button className="plain" onClick={() => document.getElementById('make')?.scrollIntoView({ behavior: 'smooth' })}>Start with the free piece below</button>, and order the whole pattern when you're ready.</p>
+          <p className="note">Lovely. <button className="plain" onClick={() => document.getElementById('make')?.scrollIntoView({ behavior: 'smooth' })}>Start with the free piece below</button>, and ask for the whole pattern, free, when you're ready.</p>
         )}
         {!example && !isSample && looks.answer === 'no' && <NotQuite design={d} why={looks.why} tick={looks.tick} />}
         {person && <p className="note">This one needs a person before we can show its pieces. The shape is there, but our calculator couldn't split it into pieces we'd want to crochet.</p>}
@@ -138,53 +141,72 @@ function Ready({ design: d, example }: { design: Design; example?: Example }) {
 
       {toy && !person
         ? <MakeIt toy={toy} id={example ? example.id : d.code} choices={choices} colors={colors} picture={d.picture} panel={example?.panel ?? 'sky'} ready={ready} isExample={!!example} />
-        : <section className="white"><div className="wrap loading">{person ? 'No sample piece yet, and nothing to buy.' : 'Counting the stitches…'}</div></section>}
+        : <section className="white"><div className="wrap loading">{person ? 'No sample piece yet, and no pattern to ask for.' : 'Counting the stitches…'}</div></section>}
 
       {!example && (
         <section className="wrap keep">
           <div>
             <h2>Keep this design</h2>
             <Ticket picture={d.picture} name={d.name} code={d.code} />
-            <p>{isSample ? 'This is our sample. Your own drawing gets its own code.' : stage !== 'preview' ? 'Kept for good, because you ordered it.' : `Kept until ${deleteDate(d.made)}, or for good once you order.`}</p>
+            <p>{isSample ? 'This is our sample. Your own drawing gets its own code.' : stage !== 'preview' ? 'Kept for good, because you asked for its pattern.' : `Kept until ${deleteDate(d.made)}, or for good once you ask for its pattern.`}</p>
             {!isSample && (d.online
               ? <p className="soft">Type the code into "Open my design" on any phone or computer. Anyone with the code can open it.</p>
               : <p className="soft">We couldn't keep this one online, so the code opens it only here: same device, same browser.</p>)}
-            {!isSample && d.key && <button className="plain" onClick={async () => { if (fixed && !confirm('You ordered this pattern. If you delete it, the web page and Follow Along are gone for good, and we can\'t bring them back. Delete it?')) return; if (d.online) await deleteOnline(d.code, d.key!).catch((e) => console.warn(e)); await deleteDesign(d.code); go('/') }}>Delete this design now</button>}
+            {!isSample && d.key && <button className="plain" onClick={async () => { if (fixed && !confirm('You asked for this pattern. If you delete it, the web page and Follow Along are gone for good, and we can\'t bring them back. Delete it?')) return; if (d.online) await deleteOnline(d.code, d.key!).catch((e) => console.warn(e)); await deleteDesign(d.code); go('/') }}>Delete this design now</button>}
           </div>
-          {stage === 'preview' && !person && toy && <Order code={d.code} attach={!isSample && !d.online} save={() => { if (d.online && d.key) changeOnline(d.code, d.key, choices).catch(() => {}) }} looksWrong={looks.answer === 'no'} inches={inches} rest="Every piece, every round" gauge={own ? `your gauge (${own.st} stitches, ${own.rows} rounds)` : 'worsted yarn'} />}
+          {stage === 'preview' && !person && toy && <AskForPattern design={d} choices={choices} isSample={isSample} looksWrong={looks.answer === 'no'} inches={inches} gauge={own ? `your gauge (${own.st} stitches, ${own.rows} rounds)` : 'worsted yarn'} done={() => setAsked(true)} />}
         </section>
       )}
     </main>
   )
 }
 
-function Order({ code, attach, save, inches, rest, gauge, looksWrong }: { code: string; /** The code can't reach us, so the drawing has to come along. */ attach: boolean; save: () => void; inches: number; rest: string; gauge: string; looksWrong: boolean }) {
-  const [gone, setGone] = useState(false)
+/** The full Guided Pattern, free: the owner checks it and emails the PDF (decision 45). */
+function AskForPattern({ design: d, choices, isSample, looksWrong, inches, gauge, done }: { design: Design; choices: Choices; isSample: boolean; looksWrong: boolean; inches: number; gauge: string; done: () => void }) {
+  const [email, setEmail] = useState('')
+  const [say, setSay] = useState('')
+  const [busy, setBusy] = useState(false)
+  const send = async () => {
+    setBusy(true)
+    setSay('')
+    try {
+      await askForPattern(d.code, d.key!, email, choices)
+      trackStep('pattern-asked')
+      await saveDesign({ ...d, status: 'ordered' })
+      done()
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    } catch (e) {
+      setSay(e instanceof ServerError && e.message === 'bad email' ? "That email doesn't look right. Please check it." : "That didn't go through. Please try again in a moment.")
+    }
+    setBusy(false)
+  }
+  // Only the device that made a design, with the design kept online, can ask for its pattern.
   return (
     <div className="order" id="order">
-      <h2>{SHOP_OPEN ? `Get the Guided Pattern, ${WHEN}` : 'The Guided Pattern is coming soon'}</h2>
+      <h2>Get the full Guided Pattern, free</h2>
       <ul>
-        <li>{rest}</li>
+        <li>Every piece, every round</li>
         <li>A PDF to print or keep offline</li>
-        <li>Every step unlocked here in "Make it", through to sewing up</li>
-        <li>Read and corrected by a person, sent within 7 days</li>
+        <li>Every step unlocked here in Follow Along, through to sewing up</li>
+        <li>Read and corrected by our designer, emailed within {SEND_DAYS} days</li>
       </ul>
-      <p className="soft">Each part is one colour. Not in it yet: colour changes within a part, and face details. We don't crochet each one first.</p>
-      {!SHOP_OPEN && <><p>You can't order it yet. Until then, try the free rounds above, and keep your code to come back to this design.</p><CopyCode code={code}>Copy my design code</CopyCode></>}
-      {SHOP_OPEN && <>
+      <p className="soft">Each part is one colour. Not in it yet: colour changes within a part, and face details.</p>
       {looksWrong && <p className="note">The preview isn't quite right yet, so try the fixes above first.</p>}
-      <ol className="etsy">
-        <li>Copy your code: <strong>{code}</strong></li>
-        <li>On Etsy, put it in the personalization box or the note with your order{attach && ', and attach your drawing in a message to us'}.</li>
-        <li>Pay on Etsy. We send your PDF there.</li>
-      </ol>
-      <p>We make the version shown on this page: {inches} in tall, {gauge}, in these colours.</p>
-      {/* Open Etsy straight away: browsers block a new tab that opens after waiting for the copy. */}
-      <a className="button main big" href={ETSY_URL} target="_blank" rel="noopener" onClick={() => { copy(code); save(); trackEtsyClick(code === SAMPLE_CODE ? 'sample' : 'design'); setGone(true) }}>Copy code and open Etsy</a>
-      {gone
-        ? <p className="note" role="status">Back from Etsy? Your code is still here: <strong>{code}</strong> <CopyCode code={code} className="plain" /></p>
-        : <p className="soft">Etsy may open in its own app. This page will still be here.</p>}
-      </>}
+      {isSample ? <p>This is our sample. Add your own drawing to ask for its pattern.</p>
+        : !d.online ? <p>We couldn't keep this design online, so we can't make its pattern. Please make the preview again a little later.</p>
+        : !d.key ? <p>Please ask for the pattern on the phone or computer where you made this design.</p>
+        : (
+          <form onSubmit={(e) => { e.preventDefault(); send() }}>
+            <p>We make the version shown on this page: {inches} in tall, {gauge}, in these colours.</p>
+            <label htmlFor="email">Your email</label>
+            <div className="joined">
+              <input id="email" type="email" autoComplete="email" required maxLength={200} value={email} onChange={(e) => setEmail(e.target.value)} />
+              <button className="main" disabled={busy}>Send me the pattern</button>
+            </div>
+            {say && <p className="error" role="alert">{say}</p>}
+            <p className="soft">We use your email only to send this pattern, and delete it from our site once it's sent.</p>
+          </form>
+        )}
     </div>
   )
 }

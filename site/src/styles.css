@@ -168,6 +168,7 @@ summary { cursor: pointer; padding-block: 12px; font-weight: 600; }
 .how-code li { counter-increment: n; display: block; position: relative; padding: 4px 0 20px 52px; }
 .how-code li::before { content: counter(n); position: absolute; left: 0; top: 0; width: 36px; height: 36px; display: grid; place-items: center; border: 1.5px solid var(--pencil); border-radius: 50%; font-weight: 650; background: var(--white); }
 .offers > div { border-top: 1.5px solid var(--pencil); padding-top: 20px; }
+.follow-points { margin: -4px 0 20px; padding-left: 1.2em; }
 .offers .paid { background: var(--butter); border: 0; border-radius: 12px; padding: 24px; }
 .questions details:last-child { border-bottom: 1.5px solid var(--hair); }
 .last { text-align: center; }
@@ -211,7 +212,7 @@ figcaption { display: flex; justify-content: space-between; align-items: center;
   .hero { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 64px; padding-block: 40px 72px; align-items: start; }
   .read { grid-template-columns: 1fr 1fr; gap: 72px; }
   .code-section { grid-template-columns: 1fr 1fr; gap: 72px; align-items: start; }
-  .offers { grid-template-columns: 1fr 1.25fr 1fr; gap: 40px; align-items: start; }
+  .offers { grid-template-columns: 1fr 1fr; gap: 40px; align-items: start; }
   .offers > div:not(.paid) { margin-top: 4px; }
   .know { display: grid; grid-template-columns: 1fr 2fr; gap: 72px; }
   .design-top { grid-template-columns: 1fr 1.25fr 1fr; gap: 32px; align-items: start; }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { PREVIEW_LABEL, PRICE, SHOP_OPEN, WHEN } from './app'
+import { PREVIEW_LABEL, SEND_DAYS } from './app'
+import { DRAWING_TIPS } from './tips'
 import { colorOf } from './colors'
 import { useDesign, useToy } from './designs'
 import { exampleById, EXAMPLES, HERO, type Example } from './examples'
@@ -50,6 +51,16 @@ function ReadAndFollow() {
     <section id="read" className="white">
       <div className="wrap read">
         <div>
+          <h2>Crochet it with Follow Along</h2>
+          <p className="lead">One round at a time, with the 3D shape beside you. The round you're on is yellow, here and in the written pattern.</p>
+          <ul className="follow-points">
+            <li>The 3D piece grows round by round as you press Next</li>
+            <li>See how each stitch is made</li>
+            <li>Your place is saved, so you can stop and come back</li>
+          </ul>
+          {toy ? <Follow toy={toy} piece={toy.free.whole} color={colorOf(hero.parts ?? {}, hero.color, toy.pieces[toy.free.whole])} panel={hero.panel} start={4} listen={setRound} /> : <div className="panel sky follow-view" />}
+        </div>
+        <div>
           <h2>Read a whole piece</h2>
           <p className="lead">{lead}</p>
           {toy ? (
@@ -60,11 +71,6 @@ function ReadAndFollow() {
               <p className="soft">US terms. Calculated, not yet crocheted.</p>
             </>
           ) : <div className="loading">{failed || design === null ? "This didn't load. Try refreshing the page." : 'Counting the stitches…'}</div>}
-        </div>
-        <div>
-          <h2>Follow along while you crochet</h2>
-          <p className="lead">The piece grows as you go. The round you're on is yellow here and in the written pattern.</p>
-          {toy ? <Follow toy={toy} piece={toy.free.whole} color={colorOf(hero.parts ?? {}, hero.color, toy.pieces[toy.free.whole])} panel={hero.panel} start={4} listen={setRound} /> : <div className="panel sky follow-view" />}
         </div>
       </div>
     </section>
@@ -78,10 +84,10 @@ export function Home() {
     <main>
       <section className="hero wrap">
         <div className="hero-words">
-          <h1>Your character drawing, worked out in rounds</h1>
-          <p className="intro">Upload a line drawing. See it in 3D with its size, its piece list and the first third of the pattern. Free, no account.</p>
+          <h1>Draw a character. We'll guide you through every stitch.</h1>
+          <p className="intro">Upload a simple drawing and see it in 3D. Then crochet it round by round: the 3D shape grows with you and shows exactly where you are. Free, no account.</p>
           <UploadBox />
-          <p className="terms">{SHOP_OPEN ? `The full Guided Pattern is ${PRICE} on Etsy.` : 'The full Guided Pattern is coming soon.'} AI makes the 3D shape. <Link to="/help#drawings">How we use your drawing</Link></p>
+          <p className="terms">The whole pattern is free too. Leave your email and we'll check it and send it within {SEND_DAYS} days. AI makes the 3D shape, our stitch calculator writes the rounds, and a person checks every pattern. <Link to="/help#drawings">How we use your drawing</Link></p>
         </div>
         <div className="hero-art">
           <Pair key={plays} example={hero} hero />
@@ -110,7 +116,7 @@ export function Home() {
           <ol className="how-code">
             <li><strong>Upload a drawing.</strong> The preview page gets its own code.</li>
             <li><strong>Come back with it</strong> any time in the next 30 days.</li>
-            <li><strong>Want the full pattern?</strong> {SHOP_OPEN ? 'Send the code with your Etsy order.' : "It's coming soon."}</li>
+            <li><strong>Want the whole pattern?</strong> Leave your email on your design page. It's free.</li>
           </ol>
         </div>
         <div>
@@ -120,33 +126,28 @@ export function Home() {
       </section>
 
       <section id="free" className="wrap">
-        <h2>What's free, what's {WHEN}</h2>
+        <h2>What you get</h2>
         <div className="offers">
           <div>
-            <h3>Free, here</h3>
+            <h3>Right away, free</h3>
             <ul>
               <li>A 3D preview you can turn</li>
               <li>Colour themes, or your own colour for every part</li>
               <li>Finished size and skill level</li>
               <li>A list of every piece</li>
-              <li>A short animation of every piece being made</li>
-              <li>One small piece written out, start to finish</li>
+              <li>One small piece to crochet now, with Follow Along</li>
               <li>The first third of every other piece</li>
             </ul>
           </div>
           <div className="paid">
-            <h3>Guided Pattern, {SHOP_OPEN ? `${PRICE} on Etsy` : WHEN}</h3>
+            <h3>The whole pattern, free by email</h3>
             <ul>
-              <li>Every piece, every round, as a PDF</li>
-              <li>Follow every step here on the site, through to sewing up</li>
-              <li>Read and corrected by a person before we send it</li>
-              <li>Sent within 7 days of your order</li>
+              <li>Every piece, every round, in Follow Along through to sewing up</li>
+              <li>A PDF you can print</li>
+              <li>Read and corrected by our designer before we send it</li>
+              <li>In your inbox within {SEND_DAYS} days</li>
             </ul>
             <p className="soft">Each part is one colour. Not in it yet: colour changes within a part, and face details.</p>
-          </div>
-          <div>
-            <h3>Yarn kit</h3>
-            <p>The pattern with everything you need to make it. Coming later, not for sale yet.</p>
           </div>
         </div>
       </section>
@@ -157,7 +158,7 @@ export function Home() {
       </section>
 
       <section className="wrap last">
-        <h2>Got a character in a sketchbook?</h2>
+        <h2>Got a character you'd love to hold?</h2>
         <Link to="/#upload" className="button main big">Add your drawing</Link>
       </section>
       <StickyUpload />
@@ -181,8 +182,8 @@ function StickyUpload() {
 export function Questions() {
   return (
     <div className="questions">
-      <details><summary>Which drawings work best?</summary><p>One character, seen from the front, with dark lines on plain paper. Rounded bodies and clear limbs work best. Thin tails, hair, loose clothing and overlapping limbs often don't.</p></details>
-      <details><summary>Where is AI used?</summary><p>AI turns your drawing into a 3D shape and suggests colours. Our stitch calculator, which is ordinary software, writes the rounds. A person checks every pattern we sell: we read every round and fix the piece shapes. We don't crochet each one first.</p></details>
+      <details><summary>Which drawings work best?</summary><ul>{DRAWING_TIPS.map((t) => <li key={t}>{t}</li>)}</ul><p><Link to="/help#drawing-tips">See examples</Link></p></details>
+      <details><summary>Where is AI used?</summary><p>AI turns your drawing into a 3D shape and suggests colours. Our stitch calculator, which is ordinary software, writes the rounds. Our designer checks every pattern we send: we read every round and fix the piece shapes. We don't crochet each one first.</p></details>
       <details><summary>Has anyone crocheted these?</summary><p>Not yet. The pictures are 3D previews. We'll add photos of real ones when they've been made.</p></details>
       <details><summary>What happens to my drawing?</summary><p>The AI services we use look at it to make the 3D shape and suggest colours. It's kept with your design for 30 days, or until you delete it, and only someone with the code can open it. <Link to="/help#drawings">More about this</Link></p></details>
     </div>

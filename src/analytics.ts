@@ -1,6 +1,6 @@
 // Simple, cookie-free visitor counting with Umami (https://umami.is).
 // Tracked: page views (and so unique visitors), the steps from a drawing to
-// Etsy (see Step), and whether the preview looked like the drawing (see trackLooks). Never a design code, a drawing or what it was called. Everything goes through this file, so swapping the provider
+// asking for the pattern (see Step), and whether the preview looked like the drawing (see trackLooks). Never a design code, a drawing or what it was called. Everything goes through this file, so swapping the provider
 // means changing only this file.
 //
 // Turned on by setting VITE_UMAMI_WEBSITE_ID when building the site. If it is
@@ -50,7 +50,7 @@ export function publicPath(path = location.pathname): string {
 }
 
 /** The way from looking to buying, in order. */
-export type Step = 'drawing-added' | 'preview-asked' | 'preview-made' | 'preview-failed' | 'code-copied' | 'etsy-click'
+export type Step = 'drawing-added' | 'preview-asked' | 'preview-made' | 'preview-failed' | 'code-copied' | 'pattern-asked'
 export function trackStep(name: Step, data: Record<string, string> = {}): void {
   track(name, data)
 }
@@ -69,9 +69,4 @@ function track(name: string, data: Record<string, string> = {}): void {
 /** Don't count visits from this browser (the owner's). Umami looks for this setting itself. */
 export function leaveMeOut(): void {
   try { localStorage.setItem('umami.disabled', '1') } catch { /* private window */ }
-}
-
-/** Count one click on an Etsy link. `where` says which link (e.g. 'header'). */
-export function trackEtsyClick(where: string): void {
-  trackStep('etsy-click', { where })
 }

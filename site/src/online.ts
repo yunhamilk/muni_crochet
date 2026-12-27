@@ -155,4 +155,6 @@ export async function patternOnline(code: string): Promise<string | null> {
 }
 export const changeOnline = (code: string, key: string, choices: Choices) => ask(`design/${code}`, send('PATCH', choices, { 'x-design-key': key }))
 export const looksOnline = (code: string, key: string, answer: 'yes' | 'no', why: string[]) => ask(`design/${code}/looks`, send('POST', { answer, why }, { 'x-design-key': key }))
+/** Ask for the full pattern, free: the owner checks it and emails it. Keeps the page's choices with it. */
+export const askForPattern = (code: string, key: string, email: string, choices: Choices) => ask(`design/${code}/request`, send('POST', { email, choices }, { 'x-design-key': key }))
 export const deleteOnline = (code: string, key: string) => ask(`design/${code}`, { method: 'DELETE', headers: { 'x-design-key': key } })

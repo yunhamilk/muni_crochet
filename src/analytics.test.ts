@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
-import { campaign, initAnalytics, publicPath, trackEtsyClick, trackPageview } from './analytics'
+import { campaign, initAnalytics, publicPath, trackPageview, trackStep } from './analytics'
 
 describe('analytics', () => {
   it('does nothing when no site ID is set', () => {
     expect(() => {
       initAnalytics()
       trackPageview()
-      trackEtsyClick('header')
+      trackStep('pattern-asked')
     }).not.toThrow()
   })
 

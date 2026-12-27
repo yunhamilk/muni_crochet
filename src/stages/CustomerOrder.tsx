@@ -1,4 +1,4 @@
-// Open a customer's design by its code, as sent with their Etsy order.
+// Open a customer's design by its code, from a pattern request on the owner page.
 
 import { useState } from 'react'
 import { freeze, type Frozen } from '../../site/src/frozen'
@@ -67,10 +67,9 @@ export function CustomerOrder({ order, onOpen, onChange, checked }: {
           <p><strong>{order.name}</strong> · {order.inches} in tall · {order.choices.own ? `own gauge: ${order.choices.own.st} sc × ${order.choices.own.rows} rounds in 4 in` : 'worsted, 3.5 mm'} · made {new Date(order.made).toLocaleDateString('en-US')} · status: <strong>{order.status}</strong></p>
           {colors.length > 0 && <p className="small">Colours: {colors.map(([p, c]) => `${order.choices.labels?.[p] ?? p} ${yarnName(c)}`).join(', ')}</p>}
           <ol className="small">
-            <li>Payment in: press "Ordered", so the design is kept for good.</li>
             <li>Check the model and read every round (Review and Pattern; simple rounds are switched on).</li>
             <li>All good: press "Ready". That saves the pattern exactly as it is in the studio now, and opens it and Follow Along for the customer.</li>
-            <li><a href={`${site}/pattern/${order.code}`} target="_blank" rel="noreferrer">Open the pattern</a>, save it as a PDF, and send it on Etsy.</li>
+            <li><a href={`${site}/pattern/${order.code}`} target="_blank" rel="noreferrer">Open the pattern</a>, save it as a PDF, and email it. Then press "Sent" on the owner page, which deletes their email from the site.</li>
           </ol>
           <div className="row">
             <input type="password" value={key} placeholder="Admin key" aria-label="Admin key" onChange={(e) => setKey(e.target.value)} />

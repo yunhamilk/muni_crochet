@@ -29,7 +29,7 @@ function Locked({ id, design: d }: { id: string; design: Design }) {
   const { toy: plain } = useToy(d, choices.inches, gauge)
   const toy = useMemo(() => plain && withLabels(plain, choices.labels), [plain, choices.labels])
   if (!ready)
-    return <main className="wrap narrow page"><h1>{d.name}</h1><p className="intro">The whole pattern opens here once your order is ready.</p><Link to={`/design/${id}`}>Back to the design</Link></main>
+    return <main className="wrap narrow page"><h1>{d.name}</h1><p className="intro">The whole pattern opens here once our designer has checked it.</p><Link to={`/design/${id}`}>Back to the design</Link></main>
   return toy ? <Sheet id={id} design={d} toy={toy} choices={choices} /> : <main className="wrap page loading">Counting the stitches…</main>
 }
 

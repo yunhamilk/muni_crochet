@@ -12,8 +12,6 @@ import { classicPattern } from './lib/classic'
 import { patternFromParts, pieceShapes } from './lib/partPattern'
 import { poseAll } from './lib/pose'
 import { usePieces } from './stages/usePieces'
-import { ETSY_URL } from './config'
-import { trackEtsyClick } from './analytics'
 import flower from './assets/muni-flower.svg'
 
 const STAGES = ['Scan', '3D Model', 'Review', 'Pattern', 'Follow Along'] as const
@@ -91,9 +89,6 @@ export default function App() {
             })}
           </ol>
         </nav>
-        <a className="shop-link" href={ETSY_URL} target="_blank" rel="noopener" onClick={() => trackEtsyClick('header')}>
-          Shop on Etsy
-        </a>
       </header>
       <main>
         {stage === 'Scan' && (

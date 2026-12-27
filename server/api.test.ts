@@ -200,6 +200,27 @@ describe('designs', () => {
     expect(list.find((m) => m.code === 'MUNI-LKS2-22')).toEqual({ code: 'MUNI-LKS2-22', made: expect.any(Number), name: 'Owl', what: 'a round owl', why: ['missing', 'stuck'], picture: design.picture, again: { code: 'MUNI-LKS3-22', answer: 'yes' } })
     expect(list.find((m) => m.code === 'MUNI-LKS3-22')).toBeUndefined()
   })
+  it('takes a request for the full pattern, tells the owner, and forgets the email once it is sent', async () => {
+    const tell: string[] = []
+    vi.stubGlobal('fetch', async (_: string, init: RequestInit) => { tell.push(String(init.body)); return Response.json({}) })
+    const env: Env = { DB, ADMIN_KEY: 'a long password', ALERT_TOPIC: 'secret-channel' }, mine = { 'x-design-key': design.key }, admin = { 'x-admin-key': 'a long password' }
+    const from = { 'cf-connecting-ip': '13.1.1.1' }
+    expect((await call(env, 'POST', 'design', { ...design, code: 'MUNI-RQST-22', meta: { name: 'Owl' } }, from)).status).toBe(200)
+    expect((await call(env, 'POST', 'design/MUNI-RQST-22/request', { email: 'me@example.com' }, { 'x-design-key': 'wrong' })).status).toBe(403)
+    expect((await call(env, 'POST', 'design/MUNI-RQST-22/request', { email: 'not an email' }, mine)).status).toBe(400)
+    expect((await call(env, 'POST', 'design/MUNI-RQST-22/request', { email: ' me@example.com ', choices: { inches: 6 } }, mine)).status).toBe(200)
+    expect((await call(env, 'POST', 'design/MUNI-RQST-22/request', { email: 'me@example.com' }, mine)).status).toBe(409)
+    expect(await (await call(env, 'GET', 'design/MUNI-RQST-22')).json()).toMatchObject({ status: 'ordered', meta: { choices: { inches: 6 } } })
+    expect(tell.join()).toContain('New pattern request')
+    expect(tell.join()).not.toContain('example.com')
+
+    expect((await call(env, 'GET', 'requests', undefined, { 'x-admin-key': 'guess' })).status).toBe(403)
+    const list = (await (await call(env, 'GET', 'requests', undefined, admin)).json()) as { code: string }[]
+    expect(list.find((r) => r.code === 'MUNI-RQST-22')).toEqual({ code: 'MUNI-RQST-22', email: 'me@example.com', asked: expect.any(Number), status: 'ordered', name: 'Owl', picture: design.picture })
+    expect((await call(env, 'POST', 'requests/MUNI-RQST-22/sent', undefined, admin)).status).toBe(200)
+    const after = (await (await call(env, 'GET', 'requests', undefined, admin)).json()) as { code: string }[]
+    expect(after.find((r) => r.code === 'MUNI-RQST-22')).toBeUndefined()
+  })
   it('refuses odd codes and says so plainly without storage', async () => {
     expect((await call({ DB }, 'POST', 'design', { ...design, code: 'MUNI-O0I1-XX' })).status).toBe(400)
     expect((await call({}, 'POST', 'design', design)).status).toBe(503)

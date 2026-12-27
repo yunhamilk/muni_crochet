@@ -1,5 +1,4 @@
-import { trackEtsyClick } from '../../src/analytics'
-import { ETSY_URL, PRICE, SHOP_OPEN } from './app'
+import { SEND_DAYS } from './app'
 import { DRAWING_TIPS, GOES_WRONG, WORKS } from './tips'
 
 const Strip = ({ list }: { list: { id: string; say: string }[] }) => (
@@ -26,7 +25,7 @@ export function Help() {
       <h2 id="drawings">What happens to your drawing</h2>
       <ul>
         <li>AI services look at your drawing and your short description, to make the 3D shape and suggest colours.</li>
-        <li>Your design is kept under its code for 30 days, or for good once you order. Only someone with the code can open it.</li>
+        <li>Your design is kept under its code for 30 days, or for good once you ask for its pattern. Only someone with the code can open it.</li>
         <li>Press "Delete this design now" on its page to remove it sooner.</li>
         <li>If you tell us a preview doesn't look like your drawing, we may look at the drawing and its 3D shape to make previews better.</li>
         <li>We would ask you separately before ever showing it to anyone.</li>
@@ -37,12 +36,13 @@ export function Help() {
       <p>Each service handles what it receives under its own terms. Some may keep it for a while, and free versions may use it to improve their products, so don't upload a drawing you want to keep secret.</p>
       <h3>Daily limits</h3>
       <p>During our beta, each person can make 10 previews a day. To count them we keep a scrambled form of your internet address, which changes every day and can't be turned back into the address.</p>
-      <h2>Orders</h2>
-      {!SHOP_OPEN ? <p>The Guided Pattern, with every piece and every round, is coming soon. You can't order it yet. Everything marked free works now.</p> : <p>The Guided Pattern is {PRICE}. You pay on <a href={ETSY_URL} target="_blank" rel="noopener" onClick={() => trackEtsyClick('help')}>our Etsy shop</a> and send us your design code with the order. We check the pattern, and the PDF arrives through Etsy within 7 days.</p>}
+      <h2>The full pattern</h2>
+      <p>The Guided Pattern, with every piece and every round, is free. Ask for it on your design page with your email. Our designer checks the pattern and emails you the PDF within {SEND_DAYS} days, and every step opens in Follow Along on the site too.</p>
+      <p>We use your email only to send that pattern, and delete it from our site once it's sent. The email itself stays in our mailbox, like any email you send someone.</p>
       <h2>Sketch credits</h2>
       <p>Some example sketches are public domain (CC0) drawings from Openclipart: the rabbit by Colleen O'Dell, the cat by Linnaea Mallette, and the owl and penguin by gammillian. The bunny and dinosaur are ours.</p>
       <h2>Visitor counting</h2>
-      <p>We count visits, previews, copied codes, clicks on Etsy links and answers to "Does it look like your drawing?", without cookies. Your drawing, what you call it and your design code are never included.</p>
+      <p>We count visits, previews, copied codes, pattern requests and answers to "Does it look like your drawing?", without cookies. Your drawing, what you call it and your design code are never included.</p>
     </main>
   )
 }
